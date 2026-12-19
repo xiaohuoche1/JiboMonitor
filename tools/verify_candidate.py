@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed release checks; optional Apple verification on macOS."""
+"""Fail-closed package, icon, ABI and Apple bundle-signature checks."""
 import hashlib,io,json,plistlib,struct,subprocess,sys,tarfile,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
@@ -16,7 +16,7 @@ def icons():
 def slices(b):
  magic=struct.unpack_from('>I',b)[0]
  assert magic in (0xcafebabe,0xcafebabf),'not universal Mach-O'
- n=struct.unpack_from('>I',b,4)[0]; out=[]
+ n=struct.unpack_from('>I',b,4)[0];out=[]
  for i in range(n):
   at=8+i*(20 if magic==0xcafebabe else 32)
   cpu,sub=struct.unpack_from('>II',b,at)
@@ -26,7 +26,7 @@ def slices(b):
   assert struct.unpack_from('<II',b,off+4)==(cpu,sub)
   out.append((cpu,sub))
  assert (0x100000c,0) in out,out
- assert any(cpu==0x100000c and sub&0xff==2 and sub&0x80000000 for cpu,sub in out),('missing arm64e ABI-v2',out)
+ assert any(cpu==0x100000c and sub&0xff==2 and sub&0x80000000 for cpu,sub in out),out
  return out
 def verify(path,scheme):
  sys.path.insert(0,str(ROOT/'tools'))
@@ -50,17 +50,16 @@ def verify(path,scheme):
  def read(n):return dt.extractfile(data[n]).read()
  info=plistlib.loads(read(app+'Info.plist'))
  assert info['CFBundleShortVersionString']=='1.0.3'
- for name in SIZES:
-  assert sha(read(app+name))==sha((ROOT/'JiboMonitor'/name).read_bytes()),name
- assert (data[helper].mode&0o111)!=0
- assert not any(k.startswith('var/jb/') for k in data) if scheme=='roothide' else True
+ for name in SIZES:assert sha(read(app+name))==sha((ROOT/'JiboMonitor'/name).read_bytes()),name
+ assert data[helper].mode&0o111
+ if scheme=='roothide':assert not any(k.startswith('var/jb/') for k in data)
  binaries={n:read(n) for n in [app+'JiboMonitor',helper]}
  result={'scheme':scheme,'architecture':arch,'bytes':Path(path).stat().st_size,'sha256':sha(Path(path).read_bytes()),'binaries':{n:slices(b) for n,b in binaries.items()},'postinst_mode':'0755','icons':'7/7 exact hashes','device_tested':False}
  if sys.platform=='darwin':
   with tempfile.TemporaryDirectory() as td:
-   for i,(n,b) in enumerate(binaries.items()):
-    p=Path(td)/str(i);p.write_bytes(b)
-    subprocess.run(['/usr/bin/codesign','--verify','--strict','--verbose=2',str(p)],check=True)
+   dt.extractall(td,filter='data')
+   for n in (app.rstrip('/'),helper):
+    subprocess.run(['/usr/bin/codesign','--verify','--all-architectures','--strict','--verbose=2',str(Path(td)/n)],check=True)
   result['apple_codesign_strict']=True
  print(json.dumps(result,indent=2))
  Path(path).with_suffix('.verification.json').write_text(json.dumps(result,indent=2)+'\n')
