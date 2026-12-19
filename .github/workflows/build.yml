@@ -53,6 +53,14 @@ jobs:
           curl -sfL --retry 3 -o /tmp/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
           chmod +x /tmp/ldid; mv /tmp/ldid "$HOME/bin/ldid"
 
+      - name: Apply payload
+        run: |
+          set +e
+          python3 tools/apply_payload.py
+          RC=$?
+          echo "apply_payload RC=$RC"
+          if [ $RC -ne 0 ]; then echo "::error::载荷还原/校验失败"; exit 1; fi
+
       - name: Generate icons
         run: python3 tools/mkicon.py 2>&1 | tail -1
 
@@ -61,9 +69,17 @@ jobs:
           set +e
           python3 tools/patch_all.py
           git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
-          git add Makefile JiboMonitor include tools jmctl 2>/dev/null
+          git add Makefile JiboMonitor include tools jmctl layout .github 2>/dev/null
           git commit -q -m "ci: apply idempotent compile patches" || true
           git push -q origin HEAD:main || true
+
+      - name: Precheck (schema + regression)
+        run: |
+          set +e
+          sh tools/precheck.sh
+          RC=$?
+          echo "precheck RC=$RC"
+          if [ $RC -ne 0 ]; then echo "::error::预检失败"; exit 1; fi
 
       - name: Build rootless
         env:
@@ -110,7 +126,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: JiboMonitor-1.0.2
+          name: JiboMonitor-1.0.3
           path: |
             dist/
             build-rootless.log
