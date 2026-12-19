@@ -1,0 +1,3 @@
+0845819cc4494aad83d733cb1306ea189dd8a3c663f8efa08d8697c0c877cd0e  JiboMonitor_roothide.deb
+e55ff6e4c0f1fff27f86b47106f2dc89799706ee5c82ea48c3c3dab81f056fc8  JiboMonitor_rootless.deb
+357d2f96d369f20783dbe4ba2fd153bb5d852f6aec42b694fdc76571d7fa841a  JiboMonitor-1.0.3-icon-fix-source.tar.gz
