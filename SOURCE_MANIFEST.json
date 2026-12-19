@@ -53,6 +53,6 @@
   "tools/precheck.sh": "e9664e022ba6ebcc181f1a3c56c7bdeb822ae5bcadfa701f29fd0c4e4b17dfbe",
   "tools/test_netusage_oldbug.py": "cecb534c24df5af0d6af71c800942de95ba1daa380fa13ac8faaf2fed48d1028",
   "tools/test_netusage_schema.py": "1963e70dc53776276db45dc267e0774363a4aadb304add79cea69d3185dfad87",
-  "tools/verify_candidate.py": "7180852f37f093e9accaf483d59fdd2438900c75bd13e84ea3e4229a3c056299",
+  "tools/verify_candidate.py": "14afd7a36cc29d9fff3611ec7e409770198398b55e5b6b920c8708b9b9ffa9e3",
   "tools/verify_deb.py": "7797fba026503c6b10e5f0282ff032efb950e970535d5718ab16eb7fa09583aa"
 }
