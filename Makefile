@@ -26,14 +26,11 @@ JiboMonitor_FILES := \
 JiboMonitor_FRAMEWORKS := UIKit Foundation CoreGraphics QuartzCore
 JiboMonitor_LIBRARIES := sqlite3
 JiboMonitor_RESOURCE_FILES := $(wildcard $(THEOS_PROJECT_DIR)/JiboMonitor/AppIcon*.png)
-
-# 关键：UI/ 子目录里的头文件需要显式加搜索路径
 JiboMonitor_CFLAGS := -fobjc-arc \
     -I$(THEOS_PROJECT_DIR)/JiboMonitor \
     -I$(THEOS_PROJECT_DIR)/JiboMonitor/UI \
     -Wno-deprecated-declarations -Wno-unused-variable \
     -Wno-unused-function -Wno-nullability-completeness -Wno-unused-parameter
-
 JiboMonitor_CODESIGN_FLAGS := -S$(THEOS_PROJECT_DIR)/JiboMonitor/JiboMonitor.entitlements
 JiboMonitor_INSTALL_PATH := /Applications
 
