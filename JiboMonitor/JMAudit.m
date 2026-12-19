@@ -161,7 +161,7 @@ extern char **environ;
                 a.title = [NSString stringWithFormat:@"%@ 内存疑似泄漏", disp];
                 a.detail = [NSString stringWithFormat:@"每次采样增长约 %.1f MB，%lu 次累计 %.0f MB",
                             sl / 1048576.0, (unsigned long)mh.count,
-                            (mh.lastObject.doubleValue - mh.firstObject.doubleValue) / 1048576.0];
+                            (((NSNumber *)mh.lastObject).doubleValue - ((NSNumber *)mh.firstObject).doubleValue) / 1048576.0];
                 a.suggestion = @"重启该应用可释放；插件导致的泄漏请检查该应用注入的插件";
                 a.pid = p.pid; a.bundleId = owner.bundleId;
                 a.score = MIN(100, sl / (6 * 1048576.0) * 100);
