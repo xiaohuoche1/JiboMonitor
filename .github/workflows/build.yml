@@ -61,6 +61,12 @@ jobs:
           echo "apply_payload RC=$RC"
           if [ $RC -ne 0 ]; then echo "::error::载荷还原/校验失败"; exit 1; fi
 
+      - name: Fix maintainer script permissions
+        run: |
+          # dpkg 要求维护脚本权限 0555–0775；载荷/检出常把它落成 0644
+          chmod 0755 layout/DEBIAN/postinst
+          ls -l layout/DEBIAN/
+
       - name: Generate icons
         run: python3 tools/mkicon.py 2>&1 | tail -1
 
@@ -90,10 +96,12 @@ jobs:
           make THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-rootless.log 2>&1
           echo "make RC=$?"
           echo "===== ERRORS ====="
-          grep -nE "error:|fatal error|undefined symbol|No such file|cannot find" build-rootless.log | head -40
+          grep -nE "error:|fatal error|undefined symbol|No such file|cannot find|ERROR:" build-rootless.log | head -40
           echo "===== TAIL ====="
           tail -8 build-rootless.log
           ls -la packages 2>/dev/null
+          echo "===== 失败即中止 ====="
+          ls packages/*.deb >/dev/null 2>&1 || { echo "::error::rootless 未产出 deb"; exit 1; }
 
       - name: Collect rootless
         run: python3 tools/collect_deb.py rootless
@@ -104,14 +112,16 @@ jobs:
         run: |
           set +e
           rm -rf .theos packages
+          chmod 0755 layout/DEBIAN/postinst
           make clean > /dev/null 2>&1
           make THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-roothide.log 2>&1
           echo "make RC=$?"
           echo "===== ERRORS ====="
-          grep -nE "error:|fatal error|undefined symbol|No such file|cannot find" build-roothide.log | head -40
+          grep -nE "error:|fatal error|undefined symbol|No such file|cannot find|ERROR:" build-roothide.log | head -40
           echo "===== TAIL ====="
           tail -8 build-roothide.log
           ls -la packages 2>/dev/null
+          ls packages/*.deb >/dev/null 2>&1 || { echo "::error::roothide 未产出 deb"; exit 1; }
 
       - name: Collect roothide
         run: python3 tools/collect_deb.py roothide
