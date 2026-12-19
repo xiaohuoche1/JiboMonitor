@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验手打的 .deb 结构：ar 成员、control、data 内容（支持 gz/xz/lzma/zst）。"""
+"""校验手打的 .deb 结构：ar 成员、control、维护脚本、data 内容（支持 gz/xz/lzma/zst）。"""
 import io
 import lzma
 import sys
@@ -50,7 +50,30 @@ def main(path):
         print("---- control ----")
         print(t.extractfile(ctrl[0]).read().decode("utf-8", "replace").strip())
         print("-----------------")
+
+        # 维护脚本必须存在且可执行；否则 setuid 助手权限不会被设置
+        need = [n for n in names if n.rstrip("/").lstrip("./") in
+                ("postinst", "preinst", "prerm", "postrm")]
+        problems = []
+        if not need:
+            problems.append("缺少 postinst（setuid 权限与 uicache 都不会执行）")
+        for n in need:
+            m = t.getmember(n)
+            script = n.rstrip("/").lstrip("./")
+            if script == "postinst":
+                if m.mode & 0o111 == 0:
+                    problems.append("postinst 权限 %o 不可执行" % m.mode)
+                if m.size == 0:
+                    problems.append("postinst 内容为空")
+        if problems:
+            for p in problems:
+                print("  FAIL:", p)
+            raise SystemExit("control.tar 校验失败")
+        print("control 校验通过：", [n.rstrip('/').lstrip('./') for n in need],
+              "权限", ["%o" % t.getmember(n).mode for n in need])
         t.close()
+    except SystemExit:
+        raise
     except Exception as e:
         print("control 解析异常:", e)
 
