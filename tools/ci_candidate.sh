@@ -51,12 +51,13 @@ sh tools/precheck.sh
 for scheme in rootless roothide; do
   if [ "$scheme" = rootless ]; then export THEOS="$RUNNER_TEMP/theos"; else export THEOS="$RUNNER_TEMP/theos-rh"; fi
   rm -rf .theos packages
-  if ! make clean package THEOS_PACKAGE_SCHEME="$scheme" THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 > "build-$scheme.log" 2>&1; then
+  if ! make clean package THEOS_PACKAGE_SCHEME="$scheme" THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_USE_DM=1 > "build-$scheme.log" 2>&1; then
     tail -150 "build-$scheme.log"
     exit 1
   fi
   ls packages/*.deb
   python3 tools/collect_deb.py "$scheme"
+  python3 tools/finalize_deb.py "dist/JiboMonitor_$scheme.deb" "$scheme"
   python3 tools/verify_candidate.py "dist/JiboMonitor_$scheme.deb" "$scheme"
 done
 printf 'JiboMonitor 1.0.3 icon-fix candidate. Select one matching your jailbreak. Built with Apple SDK. Not device-tested. See verification JSON and SHA256SUMS.txt.\n' > dist/README.txt
