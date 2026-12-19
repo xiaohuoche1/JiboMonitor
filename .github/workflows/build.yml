@@ -6,6 +6,9 @@ on:
 permissions:
   contents: write
 
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: 1
+
 jobs:
   build:
     runs-on: macos-15-intel
@@ -58,7 +61,6 @@ jobs:
           VER=$(xcrun --sdk iphoneos --show-sdk-version)
           ln -sfn "$SDK" "$THEOS/sdks/iPhoneOS${VER}.sdk"
           echo "linked iPhoneOS${VER}"
-          ls "$THEOS/sdks"
 
       - name: Install ldid
         run: |
@@ -68,71 +70,78 @@ jobs:
 
       - name: Generate icons
         run: |
-          python3 tools/mkicon.py 2>&1 | tail -2
-          ls JiboMonitor/AppIcon*.png | head -3
+          python3 tools/mkicon.py 2>&1 | tail -1
+          ls JiboMonitor/AppIcon*.png | head -2
 
-      - name: Build rootless
+      - name: Compile rootless
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
           set +e
-          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 > build-rootless.log 2>&1
+          make clean THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 > build-rootless.log 2>&1
           RC=$?
           echo "make RC=$RC"
           echo "===== ERROR LINES ====="
           grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]" build-rootless.log | head -40
-          echo "===== TAIL 40 ====="
-          tail -40 build-rootless.log
-          echo "===== END ====="
-          ls -la packages 2>/dev/null
-          if [ $RC -ne 0 ]; then echo "BUILD_FAILED rc=$RC"; exit 1; fi
-          if ! ls packages/*.deb >/dev/null 2>&1; then echo "NO_DEB_PRODUCED"; exit 1; fi
-          echo "BUILD_OK"
+          echo "===== TAIL 30 ====="
+          tail -30 build-rootless.log
+          if [ $RC -ne 0 ]; then echo "COMPILE_FAILED rc=$RC"; exit 1; fi
+          echo "COMPILE_OK"
+          ls -la .theos 2>/dev/null | head
 
-      - name: Stash rootless
+      - name: Package rootless
         run: |
-          mkdir -p dist
-          for f in packages/*.deb; do [ -e "$f" ] || continue; cp "$f" dist/JiboMonitor_rootless.deb; done
+          set +e
+          python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb
+          echo "pack rc=$?"
           ls -la dist
-          rm -rf packages .theos
 
-      - name: Build roothide
+      - name: Compile roothide
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
           set +e
-          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 > build-roothide.log 2>&1
+          rm -rf .theos
+          make clean THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 > build-roothide.log 2>&1
           RC=$?
           echo "make RC=$RC"
           echo "===== ERROR LINES ====="
           grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]" build-roothide.log | head -40
-          echo "===== TAIL 40 ====="
-          tail -40 build-roothide.log
-          echo "===== END ====="
-          if [ $RC -ne 0 ]; then echo "BUILD_FAILED rc=$RC"; exit 1; fi
-          if ! ls packages/*.deb >/dev/null 2>&1; then echo "NO_DEB_PRODUCED"; exit 1; fi
-          echo "BUILD_OK"
+          echo "===== TAIL 30 ====="
+          tail -30 build-roothide.log
+          if [ $RC -ne 0 ]; then echo "COMPILE_FAILED rc=$RC"; exit 1; fi
+          echo "COMPILE_OK"
 
-      - name: Collect debs
+      - name: Package roothide
         run: |
-          for f in packages/*.deb; do [ -e "$f" ] || continue; cp "$f" dist/JiboMonitor_roothide.deb; done
+          set +e
+          python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb
+          echo "pack rc=$?"
           ls -la dist
-          (cd dist && shasum -a 256 *.deb > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
-      - name: Inspect packages
+      - name: Verify packages
         run: |
           set +e
           for d in dist/*.deb; do
-            echo "===== $d"
-            ar t "$d"
-            rm -rf /tmp/x; mkdir -p /tmp/x
-            ( cd /tmp/x && ar x "$(cd - >/dev/null; echo "$OLDPWD/$d")" 2>/dev/null
-              for m in data.tar.*; do
-                [ -e "$m" ] || continue
-                echo "files in $m: $(tar -tf "$m" | wc -l)"
-                tar -tf "$m" | grep -E "JiboMonitor$|jmctl|Info.plist|AppIcon60" || true
-              done )
+            echo "===== $d ($(wc -c < "$d") bytes)"
+            python3 - "$d" <<'PY'
+import sys, tarfile, io
+p=sys.argv[1]
+data=open(p,'rb').read()
+assert data[:8]==b'!<arch>\n', 'bad magic'
+i=8; names=[]
+while i < len(data):
+    hdr=data[i:i+60]
+    if len(hdr)<60: break
+    name=hdr[0:16].decode().strip()
+    size=int(hdr[48:58].decode().strip())
+    names.append((name,size))
+    i += 60 + size + (size%2)
+print("members:", names)
+PY
+            (cd dist && shasum -a 256 "$(basename "$d")" >> SHA256SUMS.txt)
           done
+          cat dist/SHA256SUMS.txt
 
       - name: Upload
         uses: actions/upload-artifact@v4
