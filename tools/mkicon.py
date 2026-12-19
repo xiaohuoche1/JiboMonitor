@@ -1,66 +1,121 @@
 #!/usr/bin/env python3
-"""生成 JiboMonitor 应用图标（在 CI 里运行，需要 pillow）。"""
+"""零依赖图标生成：PNG 用 zlib+struct 手写，避免 Ubuntu/macOS 缺 PIL。"""
 import os
-from PIL import Image, ImageDraw
+import struct
+import zlib
+import math
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "JiboMonitor")
-OUT = os.path.normpath(OUT)
+OUT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "JiboMonitor"))
 os.makedirs(OUT, exist_ok=True)
-S = 1024
 
 
-def grad(size, top, bot):
-    img = Image.new("RGB", (size, size))
-    d = ImageDraw.Draw(img)
+class Canvas:
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.px = [[[0.0, 0.0, 0.0, 0.0] for _ in range(w)] for _ in range(h)]
+
+    def put(self, x, y, rgb, a):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            d = self.px[y][x]
+            na = a + d[3] * (1 - a)
+            if na <= 0:
+                return
+            nr = (rgb[0] * a + d[0] * d[3] * (1 - a)) / na
+            ng = (rgb[1] * a + d[1] * d[3] * (1 - a)) / na
+            nb = (rgb[2] * a + d[2] * d[3] * (1 - a)) / na
+            self.px[y][x] = [nr, ng, nb, na]
+
+    def rect(self, x0, y0, x1, y1, rgb, a=1.0, r=0):
+        for y in range(max(0, int(y0)), min(self.h, int(y1) + 1)):
+            for x in range(max(0, int(x0)), min(self.w, int(x1) + 1)):
+                if r > 0:
+                    cx = min(max(x, x0 + r), x1 - r)
+                    cy = min(max(y, y0 + r), y1 - r)
+                    if (x - cx) ** 2 + (y - cy) ** 2 > r * r:
+                        continue
+                self.put(x, y, rgb, a)
+
+    def circle(self, cx, cy, rad, rgb, a=1.0, thick=None):
+        for y in range(max(0, int(cy - rad - 1)), min(self.h, int(cy + rad + 2))):
+            for x in range(max(0, int(cx - rad - 1)), min(self.w, int(cx + rad + 2))):
+                d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+                if thick:
+                    if rad - thick <= d <= rad:
+                        self.put(x, y, rgb, a)
+                elif d <= rad:
+                    self.put(x, y, rgb, a)
+
+    def arc(self, cx, cy, rad, thick, start, end, rgb, a=1.0):
+        steps = 360
+        for i in range(steps + 1):
+            ang = start + (end - start) * i / steps
+            for t in range(int(thick)):
+                rr = rad - t
+                self.put(int(cx + rr * math.cos(ang)), int(cy + rr * math.sin(ang)), rgb, a)
+
+    def save(self, path):
+        raw = bytearray()
+        for y in range(self.h):
+            raw.append(0)
+            for x in range(self.w):
+                r, g, b, a = self.px[y][x]
+                raw += bytes((min(255, max(0, int(r))), min(255, max(0, int(g))),
+                              min(255, max(0, int(b))), min(255, max(0, int(a * 255)))))
+
+        def chunk(tag, data):
+            return (struct.pack(">I", len(data)) + tag + data +
+                    struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+        png = b"\x89PNG\r\n\x1a\n"
+        png += chunk(b"IHDR", struct.pack(">IIBBBBB", self.w, self.h, 8, 6, 0, 0, 0))
+        png += chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+        png += chunk(b"IEND", b"")
+        with open(path, "wb") as f:
+            f.write(png)
+
+
+def make(size):
+    c = Canvas(size, size)
+    k = size / 512.0
     for y in range(size):
-        t = y / (size - 1)
-        d.line((0, y, size, y), fill=tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
-    return img
+        t = y / max(1, size - 1)
+        rgb = (int(14 + t * 24), int(20 + t * 4), int(44 + t * 18))
+        for x in range(size):
+            c.px[y][x] = [rgb[0], rgb[1], rgb[2], 1.0]
+    rad = int(112 * k)
+    for y in range(size):
+        for x in range(size):
+            cx = min(max(x, rad), size - 1 - rad)
+            cy = min(max(y, rad), size - 1 - rad)
+            if (x - cx) ** 2 + (y - cy) ** 2 > rad * rad:
+                r, g, b, _ = c.px[y][x]
+                c.px[y][x] = [r, g, b, 0.0]
+
+    specs = [(124 * k, 214 * k, 56 * k, 15 * k, 0.68, (52, 211, 235)),
+             (232 * k, 194 * k, 56 * k, 15 * k, 0.45, (255, 122, 90)),
+             (340 * k, 230 * k, 56 * k, 15 * k, 0.82, (140, 226, 132))]
+    for cx, cy, rr, th, pct, rgb in specs:
+        c.circle(cx, cy, rr, (255, 255, 255), 0.16, thick=th)
+        c.arc(cx, cy, rr, th, -math.pi / 2, -math.pi / 2 + 2 * math.pi * pct, rgb, 1.0)
+
+    c.rect(226 * k, 90 * k, 250 * k, 165 * k, (255, 255, 255), 0.95, r=12 * k)
+    c.circle(238 * k, 176 * k, 22 * k, (255, 122, 90), 1.0)
+    c.rect(232 * k, 128 * k, 244 * k, 160 * k, (255, 122, 90), 1.0, r=6 * k)
+
+    c.rect(48 * k, 310 * k, 464 * k, 440 * k, (255, 255, 255), 0.10, r=22 * k)
+    for i, (frac, rgb) in enumerate([(0.86, (52, 211, 235)), (0.60, (255, 172, 90)),
+                                     (0.38, (160, 190, 255))]):
+        y = 332 * k + i * 39 * k
+        c.rect(70 * k, y, 238 * k, y + 22 * k, (255, 255, 255), 0.14, r=11 * k)
+        c.rect(70 * k, y, 70 * k + 168 * k * frac, y + 22 * k, rgb, 0.95, r=11 * k)
+    return c
 
 
-def rounded_mask(size, radius):
-    m = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(m).rounded_rectangle([0, 0, size - 1, size - 1], radius=radius, fill=255)
-    return m
-
-
-base = grad(S, (16, 24, 46), (38, 22, 60)).convert("RGBA")
-d = ImageDraw.Draw(base, "RGBA")
-
-
-def rrect(dr, box, r, fill, outline=None, w=4):
-    dr.rounded_rectangle(box, radius=r, fill=fill, outline=outline, width=w)
-
-
-# 底部长条（进程列表）
-rrect(d, (96, 620, 928, 880), 44, (255, 255, 255, 26), (255, 255, 255, 40), 4)
-for i, frac in enumerate([0.86, 0.6, 0.38]):
-    y = 664 + i * 78
-    rrect(d, (140, y, 476, y + 44), 22, (255, 255, 255, 30))
-    rrect(d, (140, y, 140 + int(336 * frac), y + 44), 22,
-          [(52, 211, 235, 235), (255, 172, 90, 235), (160, 190, 255, 235)][i])
-
-
-def ring(cx, cy, rad, thick, pct, color, track=(255, 255, 255, 40)):
-    d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], outline=track, width=thick)
-    d.arc([cx - rad, cy - rad, cx + rad, cy + rad], start=-90, end=-90 + int(360 * pct),
-          fill=color, width=thick)
-
-
-ring(248, 430, 112, 30, 0.68, (52, 211, 235, 255))
-ring(464, 390, 112, 30, 0.45, (255, 122, 90, 255))
-ring(680, 460, 112, 30, 0.82, (140, 226, 132, 255))
-
-# 中心温度计
-d.rounded_rectangle([452, 180, 500, 330], radius=24, fill=(255, 255, 255, 235))
-d.ellipse([434, 300, 518, 384], fill=(255, 122, 90, 255))
-d.rounded_rectangle([462, 250, 490, 320], radius=14, fill=(255, 122, 90, 255))
-
-img = base
-img.putalpha(rounded_mask(S, 226))
-img.save(os.path.join(OUT, "AppIcon1024.png"))
-for name, sz in [("AppIcon512.png", 512), ("AppIcon60@3x.png", 180), ("AppIcon60@2x.png", 120),
-                 ("AppIcon29@3x.png", 87), ("AppIcon29@2x.png", 58), ("AppIcon40@2x.png", 80)]:
-    img.resize((sz, sz), Image.LANCZOS).save(os.path.join(OUT, name))
-print("icons written to", OUT)
-print(sorted(os.listdir(OUT)))
+if __name__ == "__main__":
+    base = make(512)
+    base.save(os.path.join(OUT, "AppIcon512.png"))
+    base.save(os.path.join(OUT, "AppIcon1024.png"))
+    for name, sz in [("AppIcon60@3x.png", 180), ("AppIcon60@2x.png", 120),
+                     ("AppIcon29@3x.png", 87), ("AppIcon29@2x.png", 58), ("AppIcon40@2x.png", 90)]:
+        make(sz).save(os.path.join(OUT, name))
+    print("icons ok:", sorted(f for f in os.listdir(OUT) if f.endswith(".png")))
