@@ -6,9 +6,6 @@ on:
 permissions:
   contents: write
 
-env:
-  PIP_DISABLE_PIP_VERSION_CHECK: 1
-
 jobs:
   build:
     runs-on: macos-15-intel
@@ -33,7 +30,8 @@ jobs:
           curl -sL --retry 4 --retry-delay 3 -o /tmp/src.tgz "$WANT" && tar -xzf /tmp/src.tgz || exit 1
           printf '%s' "$WANTVER" > .srcver.remote
           git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
-          git add -A; git commit -q -m "sync: apply source snapshot $WANTVER"
+          git add -A
+          git commit -q -m "sync: apply source snapshot $WANTVER"
           git push -q origin HEAD:main
           echo synced
 
@@ -87,13 +85,14 @@ jobs:
           tail -30 build-rootless.log
           if [ $RC -ne 0 ]; then echo "COMPILE_FAILED rc=$RC"; exit 1; fi
           echo "COMPILE_OK"
-          ls -la .theos 2>/dev/null | head
 
       - name: Package rootless
         run: |
           set +e
+          mkdir -p dist
           python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb
           echo "pack rc=$?"
+          python3 tools/verify_deb.py dist/JiboMonitor_rootless.deb
           ls -la dist
 
       - name: Compile roothide
@@ -117,31 +116,12 @@ jobs:
           set +e
           python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb
           echo "pack rc=$?"
+          python3 tools/verify_deb.py dist/JiboMonitor_roothide.deb
           ls -la dist
 
-      - name: Verify packages
+      - name: Checksums
         run: |
-          set +e
-          for d in dist/*.deb; do
-            echo "===== $d ($(wc -c < "$d") bytes)"
-            python3 - "$d" <<'PY'
-import sys, tarfile, io
-p=sys.argv[1]
-data=open(p,'rb').read()
-assert data[:8]==b'!<arch>\n', 'bad magic'
-i=8; names=[]
-while i < len(data):
-    hdr=data[i:i+60]
-    if len(hdr)<60: break
-    name=hdr[0:16].decode().strip()
-    size=int(hdr[48:58].decode().strip())
-    names.append((name,size))
-    i += 60 + size + (size%2)
-print("members:", names)
-PY
-            (cd dist && shasum -a 256 "$(basename "$d")" >> SHA256SUMS.txt)
-          done
-          cat dist/SHA256SUMS.txt
+          cd dist && shasum -a 256 *.deb | tee SHA256SUMS.txt
 
       - name: Upload
         uses: actions/upload-artifact@v4
