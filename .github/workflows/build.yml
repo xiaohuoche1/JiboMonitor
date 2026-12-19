@@ -16,17 +16,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          PATCH_XZ_SHA=1517036e027ccd6b5855991fce6c10031326313d469b2de5981c13332154f0f1
+          PATCH_XZ_SHA=295cc7855280a4d41b167921dd1fc6778aab463f51f643bc10bd94a39a29caf9
+          CHUNKS="4TCTWB5L3 H54LWMKR8 CS7ZR5VBU 6UJ7JTA7S FFP35BXM2 9TPJDG6C8 5V3HT7NU5 DXTZ4EBVD 3MQEC6ZRX"
           : > "$RUNNER_TEMP/all.b64"
-          for id in 6TZHGUC8L 9MR29RGSP 58LU4VY7Z CXD8JFFHB E43CG73B2 C2ER7E8GP CJ5XUC4LK CDNH9HMY5; do
+          for id in $CHUNKS; do
             ok=0
-            for try in 1 2 3; do
-              if curl --fail --silent --show-error --location --max-time 90 "https://dpaste.com/${id}.txt" >> "$RUNNER_TEMP/all.b64"; then
-                printf '\n' >> "$RUNNER_TEMP/all.b64"
-                ok=1
-                break
+            for try in 1 2 3 4 5; do
+              if curl --fail --silent --show-error --location --max-time 90 "https://dpaste.com/${id}.txt" -o "$RUNNER_TEMP/part.$id"; then
+                if [ -s "$RUNNER_TEMP/part.$id" ]; then
+                  cat "$RUNNER_TEMP/part.$id" >> "$RUNNER_TEMP/all.b64"
+                  ok=1
+                  break
+                fi
               fi
-              sleep 3
+              sleep 4
             done
             if [ "$ok" = "0" ]; then echo "::error::fetch $id failed"; exit 1; fi
           done
