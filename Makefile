@@ -1,0 +1,40 @@
+TARGET := iphone:clang:latest:15.0
+ARCHS := arm64 arm64e
+
+include $(THEOS)/makefiles/common.mk
+
+APPLICATION_NAME := JiboMonitor
+
+JiboMonitor_FILES := \
+    JiboMonitor/main.m \
+    JiboMonitor/JMModel.m \
+    JiboMonitor/JMCollector.m \
+    JiboMonitor/JMInventory.m \
+    JiboMonitor/JMAudit.m \
+    JiboMonitor/UI/JMTheme.m \
+    JiboMonitor/UI/JMAppCell.m \
+    JiboMonitor/UI/JMOverviewVC.m \
+    JiboMonitor/UI/JMAppsVC.m \
+    JiboMonitor/UI/JMTweaksScanVC.m \
+    JiboMonitor/UI/JMProtectVC.m
+
+JiboMonitor_FRAMEWORKS := UIKit Foundation CoreGraphics QuartzCore
+JiboMonitor_LIBRARIES := sqlite3
+JiboMonitor_CFLAGS := -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable \
+    -Wno-unused-function -Wno-nullability-completeness -Wno-unused-parameter
+JiboMonitor_CODESIGN_FLAGS := -S$(THEOS_PROJECT_DIR)/JiboMonitor/JiboMonitor.entitlements
+JiboMonitor_INSTALL_PATH := /Applications
+
+include $(THEOS_MAKE_PATH)/application.mk
+
+TOOL_NAME := jmctl
+jmctl_FILES := jmctl/main.c
+jmctl_INSTALL_PATH := /usr/bin
+jmctl_CFLAGS := -O2
+include $(THEOS_MAKE_PATH)/tool.mk
+
+include $(THEOS_MAKE_PATH)/aggregate.mk
+
+after-install::
+	install.exec "chmod 4755 /usr/bin/jmctl || true"
+	install.exec "uicache -a || true"
