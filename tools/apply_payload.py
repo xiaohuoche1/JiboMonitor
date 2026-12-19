@@ -4,21 +4,38 @@
 用法: python3 tools/apply_payload.py
 校验失败直接退出码 1，CI 会因此失败，不会带着半截源码去编译。
 """
-import base64, hashlib, io, lzma, os, sys, tarfile
+import base64, hashlib, io, lzma, os, stat, sys, tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAYLOAD_DIR = os.path.join(ROOT, ".payload")
 SHA_FILE = os.path.join(PAYLOAD_DIR, "PAYLOAD_SHA256")
 
+# dpkg 要求维护脚本权限 0555–0775，否则 internal-package 直接报
+# "maintainer script 'postinst' has bad permissions"
+MAINTAINER_SCRIPTS = ("preinst", "postinst", "prerm", "postrm", "extrainst_")
+
+
+def fix_modes():
+    d = os.path.join(ROOT, "layout", "DEBIAN")
+    if not os.path.isdir(d):
+        return
+    for fn in os.listdir(d):
+        if fn in MAINTAINER_SCRIPTS:
+            p = os.path.join(d, fn)
+            os.chmod(p, 0o755)
+            print("  chmod 0755", os.path.relpath(p, ROOT))
+
 
 def main():
     if not os.path.isdir(PAYLOAD_DIR):
         print("没有 .payload 目录，跳过（源码已在仓库里）")
+        fix_modes()
         return 0
 
     chunks = sorted(f for f in os.listdir(PAYLOAD_DIR) if f.startswith("chunk."))
     if not chunks:
         print("没有 chunk 文件，跳过")
+        fix_modes()
         return 0
 
     b64 = ""
@@ -65,6 +82,9 @@ def main():
     print("已还原", len(written), "个文件:")
     for w in written:
         print("  ", w)
+
+    print("修正维护脚本权限:")
+    fix_modes()
     return 0
 
 
