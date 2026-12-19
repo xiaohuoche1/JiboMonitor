@@ -1,0 +1,21 @@
+[0;36m==> [1;39mCleaning…[m
+[0;36m==> [1;36mNotice:[m Build may be slow as Theos isn’t using all available CPU cores on this computer. Consider upgrading GNU Make: https://theos.dev/docs/parallel-building
+[1;31m> [1;3;39mMaking all for application JiboMonitor…[m
+[0;35m==> [1;39mCopying resource files into the application wrapper…[m
+[0;32m==> [1;39mCompiling JiboMonitor/main.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/JMModel.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/JMCollector.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/JMInventory.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/JMAudit.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/UI/JMTheme.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/UI/JMAppCell.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/UI/JMOverviewVC.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/UI/JMAppsVC.m (arm64)…[m
+[1mJiboMonitor/UI/JMAppsVC.m:389:82: [0m[0;1;31merror: [0m[1mno visible @interface for 'JMAppDetailVC' declares the selector 'reload'[0m
+  389 |         [[JMCollector shared] refreshFastAsync:^(JMCollector *collector) { [self reload]; }];[0m
+      | [0;1;32m                                                                            ~~~~ ^~~~~~
+[0m1 error generated.
+make[3]: *** [/Users/runner/work/JiboMonitor/JiboMonitor/.theos/obj/arm64/JiboMonitor/UI/JMAppsVC.m.c0d46c46.o] Error 1
+make[2]: *** [/Users/runner/work/JiboMonitor/JiboMonitor/.theos/obj/arm64/JiboMonitor.app/JiboMonitor] Error 2
+make[1]: *** [internal-application-all_] Error 2
+make: *** [JiboMonitor.all.application.variables] Error 2
