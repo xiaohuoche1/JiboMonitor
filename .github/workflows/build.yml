@@ -17,29 +17,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Sync sources (optional)
-        run: |
-          set +e
-          WANT=$(cat SRC_URL.txt 2>/dev/null | tr -d ' \r\n')
-          if [ "$WANT" = "SKIP" ] || [ -z "$WANT" ]; then
-            echo "跳过外部同步，直接使用仓库源码"
-            ls JiboMonitor/*.m JiboMonitor/*.h JiboMonitor/UI/*.m 2>/dev/null | wc -l
-            exit 0
-          fi
-          WANTVER=$(printf '%s' "$WANT" | shasum -a 256 | cut -c1-16)
-          HAVEVER=$(cat .srcver.remote 2>/dev/null | tr -d ' \r\n')
-          echo "want=$WANTVER have=$HAVEVER"
-          if [ "$WANTVER" = "$HAVEVER" ] && [ -f JiboMonitor/JMCollector.m ]; then
-            echo "source snapshot already applied"; exit 0
-          fi
-          curl -sL --retry 4 --retry-delay 3 -o /tmp/src.tgz "$WANT" && tar -xzf /tmp/src.tgz || exit 1
-          printf '%s' "$WANTVER" > .srcver.remote
-          git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
-          git add -A
-          git commit -q -m "sync: apply source snapshot $WANTVER"
-          git push -q origin HEAD:main
-          echo synced
-
       - name: Select Xcode 16.4
         run: |
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
@@ -74,8 +51,24 @@ jobs:
           chmod +x /tmp/ldid; mv /tmp/ldid "$HOME/bin/ldid"
 
       - name: Generate icons
+        run: python3 tools/mkicon.py 2>&1 | tail -1
+
+      # 精准修正常见编译问题（幂等），并把修复结果写回仓库
+      - name: Patch source
         run: |
-          python3 tools/mkicon.py 2>&1 | tail -1
+          set +e
+          F=JiboMonitor/JMCollector.m
+          # 1) IPPROTO_TCP 需要 netinet/in.h
+          grep -q 'netinet/in.h' "$F" || sed -i '' 's|#include <net/if.h>|#include <net/if.h>\n#include <netinet/in.h>|' "$F"
+          # 2) [NSDate timeIntervalSince1970] 是实例方法，必须走 [NSDate date]
+          sed -i '' 's|\[NSDate timeIntervalSince1970\]|[[NSDate date] timeIntervalSince1970]|g' "$F"
+          # 3) libproc 私有头：用 include/libproc.h 兼容声明替代（Makefile 已加 -Iinclude）
+          echo "--- patched JMCollector.m head ---"
+          sed -n '1,20p' "$F"
+          git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
+          git add -A
+          git commit -q -m "ci: patch compile issues (netinet / NSDate / libproc shim)" || true
+          git push -q origin HEAD:main || true
 
       - name: Build rootless
         env:
@@ -89,7 +82,11 @@ jobs:
           echo "===== ERRORS ====="
           grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-rootless.log | head -40
           echo "===== TAIL ====="
-          tail -20 build-rootless.log
+          tail -15 build-rootless.log
+          echo "===== PACKAGES ====="
+          ls -la packages 2>/dev/null
+          echo "===== STAGE ====="
+          ls -la .theos 2>/dev/null | head -5
 
       - name: Package rootless
         run: |
@@ -111,7 +108,9 @@ jobs:
           echo "===== ERRORS ====="
           grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-roothide.log | head -40
           echo "===== TAIL ====="
-          tail -20 build-roothide.log
+          tail -15 build-roothide.log
+          echo "===== PACKAGES ====="
+          ls -la packages 2>/dev/null
 
       - name: Package roothide
         run: |
@@ -123,7 +122,6 @@ jobs:
         run: |
           set +e
           cd dist && shasum -a 256 *.deb | tee SHA256SUMS.txt
-          ls -la
 
       - name: Upload
         if: always()
