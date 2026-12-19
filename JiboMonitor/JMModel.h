@@ -48,6 +48,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) int pid;
 @property (nonatomic, strong, nullable) JMProcInfo *proc;
 @property (nonatomic, assign) uint64_t netWifiIn, netWifiOut, netWwanIn, netWwanOut;
+@property (nonatomic, assign) BOOL netKnown;          // DataUsage.sqlite 是否给出该应用的数据
 @property (nonatomic, assign) NSTimeInterval lastUsed;
 - (uint64_t)totalSize;
 - (uint64_t)netTotal;

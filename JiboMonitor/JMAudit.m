@@ -531,19 +531,39 @@ static NSDictionary *jm_run_cmd(NSArray<NSString *> *argv, NSTimeInterval timeou
 + (nullable NSDictionary *)runJSON:(NSArray<NSString *> *)args timeout:(NSTimeInterval)to {
     NSString *helper = [self helperPath];
     if (![self available]) return @{ @"error": @"助手未安装" };
-    NSMutableArray *argv = [NSMutableArray array];
-    if (geteuid() != 0) {
-        /* 通过 sudo -n 提权；无 sudo 则尝试 jb 提供的 sudo */
+
+    /* 第一优先：直接执行。助手是 setuid root（chmod 4755），直接跑就有 euid 0。
+       1.0.2 先找 sudo，找不到就报「缺少 sudo」直接放弃 —— setuid 助手永远没被调用过。 */
+    NSMutableArray *direct = [NSMutableArray arrayWithObject:helper];
+    [direct addObjectsFromArray:args];
+    NSDictionary *r = jm_run_cmd(direct, to);
+
+    /* 直接执行拿不到权限（非 setuid 生效的场景）再走 sudo */
+    BOOL denied = NO;
+    if (r) {
+        NSString *out = r[@"out"] ?: @"";
+        NSInteger st = [r[@"status"] integerValue];
+        if ([out containsString:@"need root"] || [out containsString:@"Operation not permitted"] ||
+            (![out containsString:@"{"] && st != 0)) {
+            denied = YES;
+        }
+    } else {
+        denied = YES;
+    }
+
+    if (denied) {
         NSArray *sudos = @[ @"/var/jb/usr/bin/sudo", @"/usr/bin/sudo" ];
         NSString *sudo = nil;
-        for (NSString *s in sudos) if ([[NSFileManager defaultManager] isExecutableFileAtPath:s]) { sudo = s; break; }
-        if (!sudo) return @{ @"error": @"缺少 sudo，助手无法提权" };
-        [argv addObjectsFromArray:@[ sudo, @"-n", helper ]];
-    } else {
-        [argv addObject:helper];
+        for (NSString *s in sudos) {
+            if ([[NSFileManager defaultManager] isExecutableFileAtPath:s]) { sudo = s; break; }
+        }
+        if (sudo) {
+            NSMutableArray *argv = [NSMutableArray arrayWithObjects:sudo, @"-n", helper, nil];
+            [argv addObjectsFromArray:args];
+            NSDictionary *r2 = jm_run_cmd(argv, to);
+            if (r2) r = r2;
+        }
     }
-    [argv addObjectsFromArray:args];
-    NSDictionary *r = jm_run_cmd(argv, to);
     if (!r) return @{ @"error": @"启动失败" };
     NSString *out = r[@"out"];
     NSData *d = [out dataUsingEncoding:NSUTF8StringEncoding];

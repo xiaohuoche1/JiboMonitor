@@ -20,6 +20,7 @@ print("旧版匹配到的表:", found)
 if found is None:
     print("结论: 旧写法在任何真实表上都匹配不到 → 必然退化为写死的 LiveUsage JOIN")
     print("      且旧代码 JOIN 用的是 p.BundleName（真实表没有此列）→ SQL 直接报错")
+# 验证 p.BundleName 是否存在
 cols = [r[1] for r in h.execute("PRAGMA table_info(Process)")]
 print("Process 表实际列:", cols)
 print("旧 JOIN 引用的 BundleName 存在?", "BundleName" in cols)

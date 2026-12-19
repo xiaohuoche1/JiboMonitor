@@ -45,6 +45,9 @@ TOOL_NAME := jibo-jmctl
 jibo-jmctl_FILES := jmctl/main.c
 jibo-jmctl_INSTALL_PATH := /usr/bin
 jibo-jmctl_CFLAGS := -O2 $(INC)
+# 助手需要 CoreFoundation（解析 binary1 Info.plist）与 sqlite3（读 DataUsage.sqlite）
+jibo-jmctl_FRAMEWORKS := CoreFoundation
+jibo-jmctl_LIBRARIES := sqlite3
 include $(THEOS_MAKE_PATH)/tool.mk
 
 include $(THEOS_MAKE_PATH)/aggregate.mk

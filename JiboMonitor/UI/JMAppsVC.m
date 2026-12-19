@@ -294,11 +294,13 @@
     [_tiles[2] setValue:p && p.hasEnergy ? [NSString stringWithFormat:@"%.3f", p.energyJoules] : @"—"
                     unit:@"J" note:p && p.hasEnergy ? @"累计计费" : @"需 root"
                progress:p && p.hasEnergy ? MIN(1.0, p.energyJoules / 5.0) : 0];
-    [_tiles[3] setValue:[JMFormat bytesShort:_app.netTotal] unit:@""
-                   note:[NSString stringWithFormat:@"W %@ / C %@",
-                         [JMFormat bytesShort:_app.netWifiIn + _app.netWifiOut],
-                         [JMFormat bytesShort:_app.netWwanIn + _app.netWwanOut]]
-               progress:MIN(1.0, _app.netTotal / (2.0 * 1073741824.0))];
+    [_tiles[3] setValue:_app.netKnown ? [JMFormat bytesShort:_app.netTotal] : @"—" unit:@""
+                   note:_app.netKnown
+                         ? [NSString stringWithFormat:@"W %@ / C %@",
+                               [JMFormat bytesShort:_app.netWifiIn + _app.netWifiOut],
+                               [JMFormat bytesShort:_app.netWwanIn + _app.netWwanOut]]
+                         : @"需 root 读流量库"
+               progress:_app.netKnown ? MIN(1.0, _app.netTotal / (2.0 * 1073741824.0)) : 0];
     [_tiles[4] setValue:[JMFormat bytesShort:_app.totalSize] unit:@""
                    note:[NSString stringWithFormat:@"包 %@ · 数据 %@",
                          [JMFormat bytesShort:_app.bundleSize], [JMFormat bytesShort:_app.dataSize]]

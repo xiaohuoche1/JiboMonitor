@@ -14,7 +14,7 @@ import time
 
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKGNAME = "com.jibo.monitor"
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 
 
 def find_staging(scheme):

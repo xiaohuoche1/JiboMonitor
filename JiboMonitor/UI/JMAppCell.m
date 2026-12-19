@@ -57,8 +57,8 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
             u = @"MB"; f = MIN(1.0, a.proc.memPhys / (1024.0 * 1024 * 1024));
             break;
         case JMSortNet:
-            t = [JMFormat bytesShort:a.netTotal];
-            u = @""; f = MIN(1.0, a.netTotal / (1024.0 * 1024 * 1024));
+            t = a.netKnown ? [JMFormat bytesShort:a.netTotal] : @"—";
+            u = @""; f = a.netKnown ? MIN(1.0, a.netTotal / (1024.0 * 1024 * 1024)) : 0;
             break;
         case JMSortDisk:
             t = [JMFormat bytesShort:a.totalSize];

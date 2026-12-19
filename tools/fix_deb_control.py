@@ -48,6 +48,7 @@ def _set_field(lines, key, value):
             if not done:
                 out.append("%s: %s" % (key, value))
                 done = True
+            # 重复行丢弃
         else:
             out.append(ln)
     if not done:
@@ -57,17 +58,17 @@ def _set_field(lines, key, value):
 
 def build_control(arch=None):
     text = open(os.path.join(ROOT, "layout", "DEBIAN", "control"), encoding="utf-8").read()
-    lines = [l for l in text.replace("\r", "").rstrip("\n").split("\n") if l.strip()]
+    lines = text.rstrip("\n").split("\n")
 
     # Architecture 必须存在且与 scheme 一致
-    arch = arch or "iphoneos-arm64"
-    lines = _set_field(lines, "Architecture", arch)
+    lines = _set_field(lines, "Architecture", arch or "iphoneos-arm64")
 
-    # 应用体积（dpkg/前端会展示，Installed-Size 单位 KB）
+    # 应用体积：dpkg/前端会展示，顺便补上（Installed-Size 单位 KB）
     try:
+        appdir = os.path.join(ROOT, "layout", "Applications", "JiboMonitor.app")
+        helper = os.path.join(ROOT, "layout", "usr", "bin", "jibo-jmctl")
         total = 0
-        for rel in ("layout/Applications/JiboMonitor.app", "layout/usr/bin/jibo-jmctl"):
-            p = os.path.join(ROOT, rel)
+        for p in (appdir, helper):
             if os.path.isdir(p):
                 for r, _, fs in os.walk(p):
                     for f in fs:
@@ -94,8 +95,9 @@ def build_control(arch=None):
         ti.uname = ti.gname = "root"
         t.addfile(ti, io.BytesIO(raw))
 
-        # 维护脚本必须一起进 control.tar，权限必须 0755
-        # （dpkg 要求 0555–0775；0644 会让 internal-package 直接报错）
+        # 维护脚本（postinst/preinst/prerm/postrm）必须一起进 control.tar，
+        # 否则 setuid 权限、uicache 等安装后动作都不会执行。
+        # 权限必须 0755：dpkg 要求 0555–0775，0644 会让 internal-package 直接报错。
         debian_dir = os.path.join(ROOT, "layout", "DEBIAN")
         scripts = []
         if os.path.isdir(debian_dir):
@@ -137,15 +139,15 @@ def main(inp, outp, arch=None):
     print("---- control ----")
     print(text.strip())
 
+    # 自检：Architecture 必须存在
     if "Architecture:" not in text:
         raise SystemExit("!! control 缺少 Architecture 字段")
     for ln in text.split("\n"):
         if ln.startswith("Architecture:"):
             print("Architecture 自检:", ln)
-    return 0
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         raise SystemExit("usage: fix_deb_control.py <in.deb> <out.deb> [arch]")
-    sys.exit(main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None))
+    main(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)

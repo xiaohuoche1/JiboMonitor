@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""校验手打的 .deb 结构：ar 成员、control、维护脚本、Architecture、data 内容。"""
+"""校验手打的 .deb 结构：ar 成员、control、data 内容（支持 gz/xz/lzma/zst）。"""
 import io
 import lzma
 import sys
@@ -24,6 +24,7 @@ def read_ar(path):
 def open_tar(blob):
     if tarfile.is_tarfile(io.BytesIO(blob)):
         return tarfile.open(fileobj=io.BytesIO(blob), mode="r:*")
+    # lzma 裸流
     return tarfile.open(fileobj=io.BytesIO(lzma.decompress(blob)), mode="r:")
 
 
@@ -48,9 +49,8 @@ def main(path):
         names = t.getnames()
         print("control files:", names)
         ctrl = [n for n in names if n.endswith("control")]
-        ctrl_text = t.extractfile(ctrl[0]).read().decode("utf-8", "replace")
         print("---- control ----")
-        print(ctrl_text.strip())
+        print(t.extractfile(ctrl[0]).read().decode("utf-8", "replace").strip())
         print("-----------------")
 
         # 维护脚本必须存在且可执行；否则 setuid 助手权限不会被设置
@@ -67,8 +67,8 @@ def main(path):
                     problems.append("postinst 权限 %o 不可执行" % m.mode)
                 if m.size == 0:
                     problems.append("postinst 内容为空")
-
         # Architecture 必须存在且合法，否则 Sileo 会拒绝安装
+        ctrl_text = t.extractfile(ctrl[0]).read().decode("utf-8", "replace")
         arch_line = [l for l in ctrl_text.split("\n") if l.startswith("Architecture:")]
         if not arch_line:
             problems.append("control 缺少 Architecture 字段（Sileo 会报未适配 roothide）")

@@ -211,8 +211,9 @@
     [_rows addObject:@{@"t":@"交换空间", @"v":[NSString stringWithFormat:@"%@ / %@",
                         [JMFormat bytesShort:s.mem.swapUsed], [JMFormat bytesShort:s.mem.swapTotal]],
                        @"i":@"arrow.left.arrow.right", @"c":[JMTheme sub]}];
-    [_rows addObject:@{@"t":@"存储", @"v":[NSString stringWithFormat:@"%@ / %@",
-                        [JMFormat bytesShort:s.disk.used], [JMFormat bytesShort:s.disk.total]],
+    [_rows addObject:@{@"t":@"存储", @"v":[NSString stringWithFormat:@"%@ / %@ · 读%@ 写%@/s",
+                        [JMFormat bytesShort:s.disk.used], [JMFormat bytesShort:s.disk.total],
+                        [JMFormat bytesShort:s.disk.readBps], [JMFormat bytesShort:s.disk.writeBps]],
                        @"i":@"internaldrive", @"c":[JMTheme disk]}];
     [_rows addObject:@{@"t":@"电池", @"v":[NSString stringWithFormat:@"%.0f%% · 健康 %.0f%% · %d 循环",
                         s.battery.percent, s.battery.healthPercent, s.battery.cycleCount],
