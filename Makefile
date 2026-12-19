@@ -1,7 +1,7 @@
 TARGET ?= iphone:clang:16.4:15.0
 ARCHS := arm64 arm64e
 
-# macOS runner 无 dpkg-deb：用 Theos 自带 dm.pl 打包；格式必须写 gz
+# macOS 上没有 dpkg-deb 时用 Theos 自带的 dm.pl 打 deb
 THEOS_PACKAGE_USE_DM := 1
 PACKAGE_FORMAT := gz
 
