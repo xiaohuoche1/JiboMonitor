@@ -12,6 +12,7 @@
 #include <mach/mach.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <netinet/in.h>
 #include <net/if_dl.h>
 #include <dlfcn.h>
 #include <pwd.h>
@@ -486,7 +487,7 @@ static NSString *jm_sysctl_str(const char *name) {
     }
     struct timeval bt; size_t sz = sizeof(bt);
     if (sysctl((int[]){CTL_KERN, KERN_BOOTTIME}, 2, &bt, &sz, NULL, 0) == 0) {
-        _sys.uptime = (uint64_t)([NSDate timeIntervalSince1970] - bt.tv_sec);
+        _sys.uptime = (uint64_t)([[NSDate date] timeIntervalSince1970] - bt.tv_sec);
     }
     _sys.thermalState = (int)[[NSProcessInfo processInfo] thermalState];
     _sys.jailbreakType = [JMPaths jbRoot].length > 0 ? @"rootless" : @"rootful";
