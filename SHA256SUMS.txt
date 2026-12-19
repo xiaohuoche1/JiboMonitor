@@ -1,0 +1,3 @@
+85c85b8426d3018ab9e0e7581fa760fc6c9d9ab58758c8286f621ccbed48c9eb  JiboMonitor_roothide.deb
+c78d64537215a3165e95b38f288885c54c1ed49011d861443b32d44fc47712c6  JiboMonitor_rootless.deb
+dd0c15a34c3d67d82190e5b4775fdd3a211ff03a851fe0a21923817c33e1b76b  JiboMonitor-1.0.4-iokit-fix-source.tar.gz
