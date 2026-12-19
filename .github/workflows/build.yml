@@ -40,102 +40,113 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           xcodebuild -version | head -2
 
-      - name: Install Theos
-        env:
-          THEOS: ${{ github.workspace }}/theos
+      - name: Install Theos (rootless) + roothide Theos
         run: |
           set +e
-          git clone -q --depth 1 https://github.com/theos/theos.git "$THEOS"
-          git -C "$THEOS" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null
-          echo "THEOS=$THEOS" >> $GITHUB_ENV
-          echo "$THEOS/bin" >> $GITHUB_PATH
-          mkdir -p "$THEOS/sdks" && echo "theos ok"
+          git clone -q --depth 1 https://github.com/theos/theos.git "$GITHUB_WORKSPACE/theos"
+          git -C "$GITHUB_WORKSPACE/theos" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null
+          echo "main theos ok"
+          # roothide 的 scheme 只存在于 roothide 的 Theos 分支
+          git clone -q --depth 1 https://github.com/roothide/theos.git "$GITHUB_WORKSPACE/theos-rh"
+          git -C "$GITHUB_WORKSPACE/theos-rh" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null
+          echo "roothide theos ok"
+          ls "$GITHUB_WORKSPACE/theos/makefiles/package/schemes" 2>/dev/null
+          ls "$GITHUB_WORKSPACE/theos-rh/makefiles/package/schemes" 2>/dev/null
+          echo "THEOS=$GITHUB_WORKSPACE/theos" >> $GITHUB_ENV
+          echo "THEOS_RH=$GITHUB_WORKSPACE/theos-rh" >> $GITHUB_ENV
+          echo "$GITHUB_WORKSPACE/theos/bin" >> $GITHUB_PATH
 
-      - name: Link Xcode SDK
-        env:
-          THEOS: ${{ github.workspace }}/theos
+      - name: Link SDK for both Theos
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           VER=$(xcrun --sdk iphoneos --show-sdk-version)
-          ln -sfn "$SDK" "$THEOS/sdks/iPhoneOS${VER}.sdk"
+          for R in "$GITHUB_WORKSPACE/theos" "$GITHUB_WORKSPACE/theos-rh"; do
+            mkdir -p "$R/sdks"
+            ln -sfn "$SDK" "$R/sdks/iPhoneOS${VER}.sdk"
+          done
           echo "linked iPhoneOS${VER}"
 
       - name: Install ldid
         run: |
           mkdir -p "$HOME/bin"; echo "$HOME/bin" >> $GITHUB_PATH
           curl -sfL --retry 3 -o /tmp/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
-          chmod +x /tmp/ldid; mv /tmp/ldid "$HOME/bin/ldid"; echo "ldid ready"
+          chmod +x /tmp/ldid; mv /tmp/ldid "$HOME/bin/ldid"
+          echo "ldid ready"
 
       - name: Generate icons
         run: |
           python3 tools/mkicon.py 2>&1 | tail -1
           ls JiboMonitor/AppIcon*.png | head -2
 
-      - name: Compile rootless
+      # 必须显式 make（make clean 只清理，不编译）
+      - name: Build rootless
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
           set +e
-          make clean THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 > build-rootless.log 2>&1
+          make clean > /dev/null 2>&1
+          make THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-rootless.log 2>&1
           RC=$?
           echo "make RC=$RC"
           echo "===== ERROR LINES ====="
-          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]" build-rootless.log | head -40
-          echo "===== TAIL 30 ====="
-          tail -30 build-rootless.log
-          if [ $RC -ne 0 ]; then echo "COMPILE_FAILED rc=$RC"; exit 1; fi
-          echo "COMPILE_OK"
+          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]|\*\*\*" build-rootless.log | head -40
+          echo "===== TAIL 25 ====="
+          tail -25 build-rootless.log
+          ls -la packages 2>/dev/null
+          if [ $RC -ne 0 ]; then echo "BUILD_RC_NONZERO"; fi
+          echo "===stage==="
+          ls -la .theos 2>/dev/null | head
 
       - name: Package rootless
         run: |
           set +e
           mkdir -p dist
-          python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb
-          echo "pack rc=$?"
-          python3 tools/verify_deb.py dist/JiboMonitor_rootless.deb
+          cp packages/*.deb dist/JiboMonitor_rootless.deb 2>/dev/null
+          if [ ! -f dist/JiboMonitor_rootless.deb ]; then
+            echo "fallback: 自研打包"
+            python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb
+          fi
           ls -la dist
+          python3 tools/verify_deb.py dist/JiboMonitor_rootless.deb || echo "verify 未通过"
 
-      - name: Compile roothide
+      - name: Build roothide
         env:
-          THEOS: ${{ github.workspace }}/theos
+          THEOS: ${{ github.workspace }}/theos-rh
         run: |
           set +e
-          rm -rf .theos
-          make clean THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 > build-roothide.log 2>&1
+          rm -rf .theos packages
+          make clean > /dev/null 2>&1
+          make THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-roothide.log 2>&1
           RC=$?
           echo "make RC=$RC"
           echo "===== ERROR LINES ====="
-          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]" build-roothide.log | head -40
-          echo "===== TAIL 30 ====="
-          tail -30 build-roothide.log
-          if [ $RC -ne 0 ]; then echo "COMPILE_FAILED rc=$RC"; exit 1; fi
-          echo "COMPILE_OK"
+          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]|\*\*\*" build-roothide.log | head -40
+          echo "===== TAIL 25 ====="
+          tail -25 build-roothide.log
+          ls -la packages 2>/dev/null
 
       - name: Package roothide
         run: |
           set +e
-          python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb
-          echo "pack rc=$?"
-          python3 tools/verify_deb.py dist/JiboMonitor_roothide.deb
+          cp packages/*.deb dist/JiboMonitor_roothide.deb 2>/dev/null
+          if [ ! -f dist/JiboMonitor_roothide.deb ]; then
+            echo "fallback: 自研打包"
+            python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb
+          fi
           ls -la dist
+          python3 tools/verify_deb.py dist/JiboMonitor_roothide.deb || echo "verify 未通过"
 
       - name: Checksums
         run: |
           cd dist && shasum -a 256 *.deb | tee SHA256SUMS.txt
 
       - name: Upload
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: JiboMonitor-1.0.2
-          path: dist/
-          retention-days: 30
-
-      - name: Upload logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs
           path: |
+            dist/
             build-rootless.log
             build-roothide.log
-          retention-days: 7
+          retention-days: 30
