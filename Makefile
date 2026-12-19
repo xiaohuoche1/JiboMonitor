@@ -26,11 +26,9 @@ JiboMonitor_FRAMEWORKS := UIKit Foundation CoreGraphics QuartzCore
 JiboMonitor_LIBRARIES := sqlite3
 JiboMonitor_RESOURCE_FILES := $(wildcard $(THEOS_PROJECT_DIR)/JiboMonitor/AppIcon*.png)
 
-# include/ 放 libproc.h 等公共 SDK 缺失的兼容头
-JiboMonitor_CFLAGS := -fobjc-arc \
-    -I$(THEOS_PROJECT_DIR)/include \
-    -I$(THEOS_PROJECT_DIR)/JiboMonitor \
-    -I$(THEOS_PROJECT_DIR)/JiboMonitor/UI \
+INC := -I$(THEOS_PROJECT_DIR)/include -I$(THEOS_PROJECT_DIR)/JiboMonitor -I$(THEOS_PROJECT_DIR)/JiboMonitor/UI
+
+JiboMonitor_CFLAGS := -fobjc-arc $(INC) \
     -Wno-deprecated-declarations -Wno-unused-variable \
     -Wno-unused-function -Wno-nullability-completeness -Wno-unused-parameter
 
@@ -42,7 +40,7 @@ include $(THEOS_MAKE_PATH)/application.mk
 TOOL_NAME := jmctl
 jmctl_FILES := jmctl/main.c
 jmctl_INSTALL_PATH := /usr/bin
-jmctl_CFLAGS := -O2 -I$(THEOS_PROJECT_DIR)/include
+jmctl_CFLAGS := -O2 $(INC)
 include $(THEOS_MAKE_PATH)/tool.mk
 
 include $(THEOS_MAKE_PATH)/aggregate.mk
