@@ -1,8 +1,6 @@
 name: Build JiboMonitor
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -10,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     timeout-minutes: 90
 
     steps:
@@ -44,6 +42,7 @@ jobs:
 
       - name: Select Xcode
         run: |
+          ls /Applications | grep -i xcode || true
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
           xcodebuild -version || true
 
