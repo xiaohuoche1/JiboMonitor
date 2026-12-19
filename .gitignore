@@ -1,0 +1,7 @@
+packages/
+.theos/
+obj/
+*.deb
+dist/
+out/
+build-*.log
