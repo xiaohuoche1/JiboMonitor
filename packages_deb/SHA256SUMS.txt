@@ -1,0 +1,2 @@
+f307e57dcab3bd1829766b9230feb20f4164a2b021becf14fafbd5a998e28bdf  JiboMonitor_roothide.deb
+74aca52ed96aa3f6656e681496213646426fc223157beeb230d2d4c2f7f5a07b  JiboMonitor_rootless.deb
