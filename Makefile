@@ -24,7 +24,10 @@ JiboMonitor_FILES := \
 
 JiboMonitor_FRAMEWORKS := UIKit Foundation CoreGraphics QuartzCore
 JiboMonitor_LIBRARIES := sqlite3
-JiboMonitor_RESOURCE_FILES := $(wildcard $(THEOS_PROJECT_DIR)/JiboMonitor/AppIcon*.png)
+
+# Info.plist 必须一起进 bundle，否则 SpringBoard 不认这个 App（桌面看不到图标）
+JiboMonitor_RESOURCE_FILES := $(wildcard $(THEOS_PROJECT_DIR)/JiboMonitor/AppIcon*.png) \
+    $(THEOS_PROJECT_DIR)/JiboMonitor/Info.plist
 
 INC := -I$(THEOS_PROJECT_DIR)/include -I$(THEOS_PROJECT_DIR)/JiboMonitor -I$(THEOS_PROJECT_DIR)/JiboMonitor/UI
 
@@ -37,7 +40,7 @@ JiboMonitor_INSTALL_PATH := /Applications
 
 include $(THEOS_MAKE_PATH)/application.mk
 
-# 注意：TOOL_NAME 不能叫 jmctl，源码目录就叫 jmctl/，会与产物路径冲突（EISDIR）
+# TOOL_NAME 不能叫 jmctl：源码目录就叫 jmctl/，产物同名会 EISDIR
 TOOL_NAME := jibo-jmctl
 jibo-jmctl_FILES := jmctl/main.c
 jibo-jmctl_INSTALL_PATH := /usr/bin
@@ -49,3 +52,4 @@ include $(THEOS_MAKE_PATH)/aggregate.mk
 after-install::
 	install.exec "chmod 4755 /usr/bin/jibo-jmctl || true"
 	install.exec "ln -sf /usr/bin/jibo-jmctl /usr/bin/jmctl 2>/dev/null || true"
+	install.exec "uicache -p /Applications/JiboMonitor.app || uicache -a || true"
