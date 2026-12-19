@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def read_ar(path):
     data = open(path, "rb").read()
     if data[:8] != b"!<arch>\n":
-        raise SystemExit("BAD MAGIC")
+        raise SystemExit("BAD MAGIC: 不是 ar 归档")
     i = 8
     members = []
     while i + 60 <= len(data):
@@ -35,16 +35,10 @@ def ar_member(name, data):
 
 
 def build_control(arch=None):
-    ctrl_path = os.path.join(ROOT, "layout", "DEBIAN", "control")
-    text = open(ctrl_path, encoding="utf-8").read()
+    text = open(os.path.join(ROOT, "layout", "DEBIAN", "control"), encoding="utf-8").read()
     if arch:
-        lines = []
-        for ln in text.split("\n"):
-            if ln.startswith("Architecture:"):
-                lines.append("Architecture: " + arch)
-            else:
-                lines.append(ln)
-        text = "\n".join(lines)
+        text = "\n".join(("Architecture: " + arch) if ln.startswith("Architecture:") else ln
+                         for ln in text.split("\n"))
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.GNU_FORMAT) as t:
         raw = text.encode("utf-8")
@@ -60,28 +54,24 @@ def build_control(arch=None):
 
 def main(inp, outp, arch=None):
     members = read_ar(inp)
-    names = [m[0] for m in members]
-    print("in members:", names)
-    control, ctrl_text = build_control(arch)
-    keep = []
-    for name, blob in members:
-        if name.startswith("control.tar"):
-            continue
-        keep.append([name, blob])
+    print("in members:", [m[0] for m in members])
+    control, text = build_control(arch)
+    # 去掉原 control.tar 和重复的 debian-binary，只重建一次
+    keep = [[n, b] for n, b in members
+            if not n.startswith("control.tar") and not n.startswith("debian-binary")]
     if not any(n.startswith("data.tar") for n, _ in keep):
         raise SystemExit("缺少 data.tar")
 
     out = b"!<arch>\n"
     out += ar_member("debian-binary", b"2.0\n")
     out += ar_member("control.tar.gz", control)
-    for name, blob in keep:
-        out += ar_member(name, blob)
+    for n, b in keep:
+        out += ar_member(n, b)
     with open(outp, "wb") as f:
         f.write(out)
     print("wrote", outp, len(out), "bytes")
     print("---- control ----")
-    print(ctrl_text.strip())
-    print("Architecture:", arch or "(as in layout control)")
+    print(text.strip())
 
 
 if __name__ == "__main__":
