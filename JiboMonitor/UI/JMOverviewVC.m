@@ -26,11 +26,21 @@
     self.view.backgroundColor = [JMTheme bg];
     [self buildUI];
     [self refresh];
-    _timer = [NSTimer scheduledTimerWithTimeInterval:3.0 target:self selector:@selector(tickFast) userInfo:nil repeats:YES];
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self refresh];
+    /* 定时器只在页面可见时存在：之前从 viewDidLoad 起就一直跑，
+       切到别的 Tab、甚至后台之后仍在每 3 秒请求一次全量刷新。 */
+    if (!_timer) {
+        _timer = [NSTimer scheduledTimerWithTimeInterval:3.0 target:self selector:@selector(tickFast) userInfo:nil repeats:YES];
+        _timer.tolerance = 0.5;
+    }
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [_timer invalidate];
+    _timer = nil;
 }
 - (void)dealloc { [_timer invalidate]; }
 
@@ -144,8 +154,8 @@
 }
 
 - (void)tickFast {
-    [[JMCollector shared] refreshFast];
-    [self refresh];
+    if (!self.viewIfLoaded.window) return;
+    [[JMCollector shared] refreshFastAsync:^(JMCollector *collector) { [self refresh]; }];
 }
 
 - (void)refresh {

@@ -13,23 +13,16 @@
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.window.backgroundColor = [JMTheme bg];
 
-    /* 后台先把数据采一遍，界面一进来就有内容 */
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        [[JMCollector shared] refreshAll];
-    });
-
     JMRootTBC *root = [JMRootTBC new];
     self.window.rootViewController = root;
     [self.window makeKeyAndVisible];
 
-    /* 首次启动自动体检一次 */
-    static BOOL sFirstRun = YES;
-    if (sFirstRun) {
-        sFirstRun = NO;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [[JMProtector shared] reload];
-        });
-    }
+    /* 先在主线程把采集器建出来（init 只做内存分配），再交给后台队列采数据。
+       采集过程会 fork 助手、遍历应用目录，绝不能占用主线程。 */
+    JMCollector *collector = [JMCollector shared];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [collector refreshAllAsync:nil];
+    });
     return YES;
 }
 

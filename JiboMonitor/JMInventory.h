@@ -1,6 +1,10 @@
 #import <Foundation/Foundation.h>
 #import "JMModel.h"
 
+/* Directory-size counts may be partial; check completeness before presenting as exact. */
+FOUNDATION_EXPORT uint64_t JMDirectorySize(NSString *path);
+FOUNDATION_EXPORT BOOL JMDirectorySizeIsComplete(NSString *path);
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface JMInventory : NSObject

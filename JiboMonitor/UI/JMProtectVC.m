@@ -62,7 +62,14 @@
     self.navigationItem.searchController = _sc;
     self.navigationItem.hidesSearchBarWhenScrolling = NO;
 
-    [[JMCollector shared] refreshAll];
+    [[JMCollector shared] refreshAllAsync:^(JMCollector *collector) {
+        if (self.viewIfLoaded.window) [self reload];
+    }];
+    [self reload];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    /* 从别的页面改过保护状态、或守护进程刚被拉起时，回来要能看到最新值 */
     [self reload];
 }
 - (void)viewDidLayoutSubviews {
@@ -93,11 +100,12 @@
     }
     /* 先列受保护的，再列其余运行中的应用 */
     NSArray *entries = [JMProtector shared].entries;
+    NSMutableDictionary<NSString *, JMAppInfo *> *byId = [NSMutableDictionary dictionaryWithCapacity:pool.count];
+    for (JMAppInfo *a in pool) if (a.bundleId.length) byId[a.bundleId] = a;
     NSMutableArray *ordered = [NSMutableArray array];
     NSMutableSet *ids = [NSMutableSet set];
     for (JMProtectEntry *e in entries) {
-        JMAppInfo *found = nil;
-        for (JMAppInfo *a in pool) if ([a.bundleId isEqualToString:e.bundleId]) { found = a; break; }
+        JMAppInfo *found = byId[e.bundleId];
         JMAppInfo *a = found ?: [JMAppInfo new];
         if (!found) {
             a.bundleId = e.bundleId;
@@ -122,9 +130,18 @@
     [_tv reloadData];
 }
 - (void)toggleDaemon {
-    [[JMProtector shared] setDaemonEnabled:_switch.on];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{ [self reload]; });
+    _switch.enabled = NO;
+    BOOL desired = _switch.on;
+    [[JMProtector shared] setDaemonEnabled:desired completion:^(NSDictionary *result) {
+        self->_switch.enabled = YES;
+        if ([result[@"error"] length]) {
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"保护守护进程操作失败"
+                message:result[@"error"] preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:alert animated:YES completion:nil];
+        }
+        [self reload];
+    }];
 }
 
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return _data.count; }

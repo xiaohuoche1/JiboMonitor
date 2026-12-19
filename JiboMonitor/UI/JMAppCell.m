@@ -82,7 +82,10 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
     return t;
 }
 
-@implementation JMAppCell
+@implementation JMAppCell {
+    UIImage *_iconSource;    /* 上一次绘制用到的原图 */
+    UIImage *_iconRendered;  /* 已经圆角缩放好的成品 */
+}
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     if ((self = [super initWithStyle:style reuseIdentifier:reuseIdentifier])) {
         self.backgroundColor = [UIColor clearColor];
@@ -201,11 +204,19 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
 }
 
 - (void)setIcon:(UIImage *)img fallback:(NSString *)text color:(UIColor *)c {
-    if (img) {
-        _iconView.image = JMAppIconImage(img, 44, 11);
-    } else {
-        _iconView.image = [JMFormat glyphIconForText:text color:c size:44];
+    /* 3 秒一次刷新会反复 configure 同一行，图标没必要重画 */
+    if (img && img == _iconSource && _iconRendered) {
+        _iconView.image = _iconRendered;
+        return;
     }
+    if (img) {
+        _iconSource = img;
+        _iconRendered = JMAppIconImage(img, 44, 11);
+    } else {
+        _iconSource = nil;
+        _iconRendered = [JMFormat glyphIconForText:text color:c size:44];
+    }
+    _iconView.image = _iconRendered;
 }
 
 - (void)layoutSubviews {

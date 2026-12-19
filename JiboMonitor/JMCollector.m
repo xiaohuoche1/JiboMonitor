@@ -103,6 +103,7 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
     NSMutableDictionary<NSNumber *, NSNumber *> *_prevCpu;   // pid -> cpuTimeNs（App 自身采样基线）
     NSMutableDictionary<NSNumber *, NSNumber *> *_prevCpuRoot; // pid -> cpuTimeNs（root 快照基线，独立）
     NSTimeInterval _prevSampleTime;
+    NSTimeInterval _sampleStamp;
     uint64_t _prevDiskReadCum, _prevDiskWriteCum;   // 累计字节（IOKit）
     NSTimeInterval _prevDiskIoTime;
     NSDictionary<NSString *, NSDictionary *> *_netByBundle;  // bundleId -> 流量
@@ -113,6 +114,18 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
     NSArray<JMProcInfo *> *_procs;
     int _ncpu;
     uint64_t _prevNetTotalWifiIn, _prevNetTotalWifiOut, _prevNetTotalWwanIn, _prevNetTotalWwanOut;
+    /* All mutable collector state is confined to this serial queue. */
+    dispatch_queue_t _workerQueue;
+    BOOL _workerRunning;
+    BOOL _pendingFast, _pendingFull;
+    NSMutableArray<JMCollectorRefreshCompletion> *_fastCompletions;
+    NSMutableArray<JMCollectorRefreshCompletion> *_fullCompletions;
+    NSUInteger _scanGeneration;
+    JMSystemInfo *_publishedSys;
+    NSArray<JMAppInfo *> *_publishedApps;
+    NSArray<JMTweakInfo *> *_publishedTweaks;
+    NSArray<JMProcInfo *> *_publishedProcs;
+    NSTimeInterval _publishedLastRefresh;
 }
 @property (nonatomic, strong) JMInventory *inventory;
 - (void)readBatteryFromIOKit:(JMBatteryInfo *)b;
@@ -124,17 +137,22 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
 - (void)collectNetUsage;
 - (void)invalidateNetUsage;
 - (void)applyNetUsageToApps;
+- (void)collectCounts;
 @end
 
 @implementation JMCollector
-@synthesize apps = _apps, tweaks = _tweaks, procs = _procs, lastRefresh = _lastRefresh;
+
+- (JMSystemInfo *)system { return _publishedSys; }
+- (NSArray<JMAppInfo *> *)apps { return _publishedApps ?: @[]; }
+- (NSArray<JMTweakInfo *> *)tweaks { return _publishedTweaks ?: @[]; }
+- (NSArray<JMProcInfo *> *)procs { return _publishedProcs ?: @[]; }
+- (NSTimeInterval)lastRefresh { return _publishedLastRefresh; }
 
 + (instancetype)shared {
     static JMCollector *s; static dispatch_once_t o;
     dispatch_once(&o, ^{ s = [JMCollector new]; });
     return s;
 }
-- (JMSystemInfo *)system { return _sys; }
 
 - (instancetype)init {
     if ((self = [super init])) {
@@ -147,6 +165,11 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
         _ncpu = n > 0 ? n : 6;
         _sys = [JMSystemInfo new];
         _apps = @[]; _tweaks = @[]; _procs = @[];
+        _publishedSys = [JMSystemInfo new];
+        _publishedApps = @[]; _publishedTweaks = @[]; _publishedProcs = @[];
+        _workerQueue = dispatch_queue_create("com.jibo.monitor.collector", DISPATCH_QUEUE_SERIAL);
+        _fastCompletions = [NSMutableArray array];
+        _fullCompletions = [NSMutableArray array];
     }
     return self;
 }
@@ -383,6 +406,10 @@ static NSString *jm_sysctl_str(const char *name) {
 }
 
 - (void)collectDiskIOViaHelper:(JMDiskInfo *)d {
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    /* 每次刷新都 fork 一个 setuid 助手代价很高（IOKit 枚举 + 进程创建）。
+       4 秒内的重复请求直接沿用上次读数，避免后台队列被助手调用淹没。 */
+    if (_prevDiskIoTime > 0 && now - _prevDiskIoTime < 4.0) return;
     d.readBps = 0;
     d.writeBps = 0;
     if (![JMRootBridge available]) return;
@@ -390,7 +417,6 @@ static NSString *jm_sysctl_str(const char *name) {
     if (![r[@"ok"] boolValue]) return;
     uint64_t rd = [r[@"read"] unsignedLongLongValue];
     uint64_t wr = [r[@"write"] unsignedLongLongValue];
-    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
     if (_prevDiskIoTime > 0 && rd >= _prevDiskReadCum && wr >= _prevDiskWriteCum) {
         double dt = now - _prevDiskIoTime;
         if (dt > 0.2) {
@@ -695,62 +721,195 @@ static NSString *jm_sysctl_str(const char *name) {
     }
 }
 
-#pragma mark - 刷新
+#pragma mark - Immutable snapshots and serialized refresh
+
+static JMProcInfo *jm_copy_proc(JMProcInfo *src) {
+    if (!src) return nil;
+    JMProcInfo *p = [JMProcInfo new];
+    p.pid=src.pid; p.ppid=src.ppid; p.name=src.name; p.path=src.path; p.bundleId=src.bundleId;
+    p.owner=src.owner; p.isApp=src.isApp; p.isForeground=src.isForeground;
+    p.cpuPercent=src.cpuPercent; p.cpuPercentNorm=src.cpuPercentNorm; p.cpuTimeNs=src.cpuTimeNs;
+    p.memPhys=src.memPhys; p.memResident=src.memResident; p.memVirtual=src.memVirtual;
+    p.diskRead=src.diskRead; p.diskWrite=src.diskWrite; p.wakeups=src.wakeups; p.threads=src.threads;
+    p.startedAt=src.startedAt; p.uptime=src.uptime;
+    p.netWifiIn=src.netWifiIn; p.netWifiOut=src.netWifiOut; p.netWwanIn=src.netWwanIn; p.netWwanOut=src.netWwanOut;
+    p.heatScore=src.heatScore; p.powerScore=src.powerScore; p.energyJoules=src.energyJoules; p.hasEnergy=src.hasEnergy;
+    return p;
+}
+
+static JMSystemInfo *jm_copy_system(JMSystemInfo *src) {
+    JMSystemInfo *s = [JMSystemInfo new];
+    s.deviceModel=src.deviceModel; s.productType=src.productType; s.systemVersion=src.systemVersion;
+    s.kernelVersion=src.kernelVersion; s.jailbreakType=src.jailbreakType; s.socName=src.socName;
+    s.cpuCores=src.cpuCores; s.load1=src.load1; s.load5=src.load5; s.load15=src.load15;
+    s.uptime=src.uptime; s.cpuTotalUsage=src.cpuTotalUsage; s.thermalState=src.thermalState;
+    s.thermalLevel=src.thermalLevel; s.crashCount=src.crashCount; s.appCount=src.appCount;
+    s.tweakCount=src.tweakCount; s.procCount=src.procCount;
+    s.battery.percent=src.battery.percent; s.battery.healthPercent=src.battery.healthPercent;
+    s.battery.cycleCount=src.battery.cycleCount; s.battery.temperatureC=src.battery.temperatureC;
+    s.battery.voltageV=src.battery.voltageV; s.battery.amperageA=src.battery.amperageA;
+    s.battery.powerW=src.battery.powerW; s.battery.charging=src.battery.charging;
+    s.battery.externalPower=src.battery.externalPower; s.battery.timeRemainingMin=src.battery.timeRemainingMin;
+    s.battery.designCapacity=src.battery.designCapacity; s.battery.maxCapacity=src.battery.maxCapacity;
+    s.battery.currentCapacity=src.battery.currentCapacity;
+    s.mem.total=src.mem.total; s.mem.used=src.mem.used; s.mem.free=src.mem.free;
+    s.mem.active=src.mem.active; s.mem.inactive=src.mem.inactive; s.mem.wired=src.mem.wired;
+    s.mem.compressed=src.mem.compressed; s.mem.appMemory=src.mem.appMemory;
+    s.mem.swapTotal=src.mem.swapTotal; s.mem.swapUsed=src.mem.swapUsed; s.mem.pressure=src.mem.pressure;
+    s.disk.total=src.disk.total; s.disk.used=src.disk.used; s.disk.free=src.disk.free;
+    s.disk.readBps=src.disk.readBps; s.disk.writeBps=src.disk.writeBps;
+    s.net.wifiIn=src.net.wifiIn; s.net.wifiOut=src.net.wifiOut; s.net.wwanIn=src.net.wwanIn; s.net.wwanOut=src.net.wwanOut;
+    s.net.wifiRxBps=src.net.wifiRxBps; s.net.wifiTxBps=src.net.wifiTxBps;
+    s.net.wwanRxBps=src.net.wwanRxBps; s.net.wwanTxBps=src.net.wwanTxBps; s.net.tcpConnections=src.net.tcpConnections;
+    return s;
+}
+
+- (NSDictionary *)makeSnapshot {
+    NSMutableDictionary *byPid = [NSMutableDictionary dictionaryWithCapacity:_procs.count];
+    NSMutableArray *procs = [NSMutableArray arrayWithCapacity:_procs.count];
+    for (JMProcInfo *p in _procs) { JMProcInfo *q=jm_copy_proc(p); byPid[@(p.pid)]=q; [procs addObject:q]; }
+    NSMutableArray *apps = [NSMutableArray arrayWithCapacity:_apps.count];
+    for (JMAppInfo *src in _apps) {
+        JMAppInfo *a=[JMAppInfo new];
+        a.bundleId=src.bundleId; a.displayName=src.displayName; a.bundlePath=src.bundlePath; a.dataPath=src.dataPath;
+        a.version=src.version; a.bundleSize=src.bundleSize; a.dataSize=src.dataSize; a.icon=src.icon;
+        a.isSystem=src.isSystem; a.isRunning=src.isRunning; a.pid=src.pid;
+        a.proc=byPid[@(src.pid)]; a.netWifiIn=src.netWifiIn; a.netWifiOut=src.netWifiOut;
+        a.netWwanIn=src.netWwanIn; a.netWwanOut=src.netWwanOut; a.netKnown=src.netKnown; a.lastUsed=src.lastUsed;
+        [apps addObject:a];
+    }
+    NSMutableArray *tweaks=[NSMutableArray arrayWithCapacity:_tweaks.count];
+    for (JMTweakInfo *src in _tweaks) {
+        JMTweakInfo *t=[JMTweakInfo new]; t.packageId=src.packageId; t.name=src.name; t.version=src.version;
+        t.author=src.author; t.section=src.section; t.desc=src.desc; t.installedSize=src.installedSize;
+        t.dylibSize=src.dylibSize; t.dylibPath=src.dylibPath; t.filterDesc=src.filterDesc;
+        t.isLoaded=src.isLoaded; t.hasIconFile=src.hasIconFile; t.icon=src.icon; [tweaks addObject:t];
+    }
+    return @{ @"system":jm_copy_system(_sys), @"apps":[apps copy], @"tweaks":[tweaks copy],
+              @"procs":[procs copy], @"time":@(_sampleStamp) };
+}
+
+- (void)publishSnapshot:(NSDictionary *)snapshot completions:(NSArray<JMCollectorRefreshCompletion> *)callbacks {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        /* Assignment is the sole publication point. Published model objects are never mutated. */
+        self->_publishedSys = snapshot[@"system"];
+        self->_publishedApps = snapshot[@"apps"];
+        self->_publishedTweaks = snapshot[@"tweaks"];
+        self->_publishedProcs = snapshot[@"procs"];
+        self->_publishedLastRefresh = [snapshot[@"time"] doubleValue];
+        for (JMCollectorRefreshCompletion cb in callbacks) if (cb) cb(self);
+        dispatch_async(self->_workerQueue, ^{
+            self->_workerRunning = NO;
+            [self processNextRefresh];
+        });
+    });
+}
+
+- (void)processNextRefresh {
+    if (_pendingFull == NO && _pendingFast == NO) { _workerRunning = NO; return; }
+    BOOL full = _pendingFull;
+    _pendingFull = NO; _pendingFast = NO;
+    NSMutableArray *callbacks=[NSMutableArray array];
+    if (full) { [callbacks addObjectsFromArray:_fullCompletions]; [callbacks addObjectsFromArray:_fastCompletions]; }
+    else [callbacks addObjectsFromArray:_fastCompletions];
+    [_fullCompletions removeAllObjects]; [_fastCompletions removeAllObjects];
+    if (full) [self collectAll]; else [self collectFast];
+    [self publishSnapshot:[self makeSnapshot] completions:callbacks];
+}
+
+- (void)enqueueRefreshFull:(BOOL)full completion:(JMCollectorRefreshCompletion)completion {
+    dispatch_async(_workerQueue, ^{
+        if (completion) {
+            NSMutableArray<JMCollectorRefreshCompletion> *sink =
+                full ? self->_fullCompletions : self->_fastCompletions;
+            [sink addObject:[completion copy]];
+        }
+        if (full) self->_pendingFull=YES; else if (!self->_pendingFull) self->_pendingFast=YES;
+        if (!self->_workerRunning) { self->_workerRunning=YES; [self processNextRefresh]; }
+    });
+}
+
+- (void)refreshFastAsync:(JMCollectorRefreshCompletion)completion { [self enqueueRefreshFull:NO completion:completion]; }
+- (void)refreshAllAsync:(JMCollectorRefreshCompletion)completion { [self enqueueRefreshFull:YES completion:completion]; }
+/* Compatibility calls are deliberately asynchronous too. */
+- (void)refreshFast { [self refreshFastAsync:nil]; }
+- (void)refreshAll { [self refreshAllAsync:nil]; }
+
+- (BOOL)scanTokenIsCurrent:(NSUInteger)token {
+    @synchronized (self) { return token == _scanGeneration; }
+}
+
+- (void)scanAsyncWithProgress:(JMCollectorScanProgress)progress completion:(JMCollectorScanCompletion)completion {
+    __block NSUInteger token;
+    @synchronized (self) { token=++_scanGeneration; }
+    dispatch_async(_workerQueue, ^{
+        NSDate *started=[NSDate date];
+        void (^stage)(NSString *, double) = ^(NSString *name, double value) {
+            if (!progress) return;
+            dispatch_async(dispatch_get_main_queue(), ^{ if ([self scanTokenIsCurrent:token]) progress(name,value); });
+        };
+        if (![self scanTokenIsCurrent:token]) { if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil,YES); }); return; }
+        stage(@"采集进程列表",0.15); [self collectFast];
+        if (![self scanTokenIsCurrent:token]) { if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil,YES); }); return; }
+        stage(@"读取能耗与内存",0.35);
+        if ([[NSDate date] timeIntervalSinceDate:started] > 45.0) { if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil,YES); }); return; }
+        stage(@"扫描已安装应用",0.55); [self collectAll];
+        if (![self scanTokenIsCurrent:token]) { if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil,YES); }); return; }
+        stage(@"读取插件数据库",0.75);
+        NSArray *ps=[_procs copy], *as=[_apps copy], *ts=[_tweaks copy]; JMSystemInfo *sys=jm_copy_system(_sys);
+        [[JMAnomalyDetector shared] feed:ps apps:as tweaks:ts];
+        JMScanReport *report=[[JMAnomalyDetector shared] analyzeWithSystem:sys procs:ps apps:as tweaks:ts];
+        if ([[NSDate date] timeIntervalSinceDate:started] > 60.0 || ![self scanTokenIsCurrent:token]) {
+            if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(nil,YES); }); return;
+        }
+        stage(@"交叉比对异常",1.0);
+        NSDictionary *snapshot=[self makeSnapshot];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (![self scanTokenIsCurrent:token]) { if (completion) completion(nil,YES); return; }
+            self->_publishedSys=snapshot[@"system"]; self->_publishedApps=snapshot[@"apps"];
+            self->_publishedTweaks=snapshot[@"tweaks"]; self->_publishedProcs=snapshot[@"procs"];
+            self->_publishedLastRefresh=[snapshot[@"time"] doubleValue];
+            if (completion) completion(report,NO);
+        });
+    });
+}
+
+- (void)cancelScan { @synchronized (self) { _scanGeneration++; } }
+
+- (void)killProcess:(int)pid completion:(JMCollectorKillCompletion)completion {
+    if (pid <= 0) { if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); }); return; }
+    dispatch_async(_workerQueue, ^{
+        BOOL ok=[JMRootBridge killPid:pid];
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(ok); });
+    });
+}
+
 - (void)collectCounts {
     _sys.procCount = _procs.count;
     _sys.appCount = _apps.count;
     _sys.tweakCount = _tweaks.count;
 }
 
-- (void)refreshFast {
-    [self collectNetwork];
-    [self collectMemory];
-    [self collectDisk];
-    _procs = [self collectProcessesWithNetmap:nil];
-    [self mergeRootSnapshot];
-    /* mergeRootSnapshot 内会重建 _procs，必须在它之后重新绑定，否则 a.proc 指向已废弃对象 */
-    NSMutableDictionary<NSNumber *, JMProcInfo *> *byPid = [NSMutableDictionary new];
-    for (JMProcInfo *p in _procs) byPid[@(p.pid)] = p;
+- (void)collectFast {
+    [self collectNetwork]; [self collectMemory]; [self collectDisk];
+    _procs = [self collectProcessesWithNetmap:nil]; [self mergeRootSnapshot];
+    NSMutableDictionary *byPid=[NSMutableDictionary new]; for (JMProcInfo *p in _procs) byPid[@(p.pid)]=p;
     for (JMAppInfo *a in _apps) {
-        JMProcInfo *p = byPid[@(a.pid)];
-        if (p) { a.proc = p; a.isRunning = YES; }
-        else {
-            /* 按可执行文件名匹配 */
-            NSString *exe = a.bundlePath.lastPathComponent.stringByDeletingPathExtension;
-            a.proc = nil; a.pid = 0; a.isRunning = NO;
-            for (JMProcInfo *q in _procs) {
-                if (q.isApp && [q.path containsString:[NSString stringWithFormat:@"/%@.app/", exe]]) {
-                    a.proc = q; a.pid = q.pid; a.isRunning = YES; break;
-                }
-            }
-        }
+        JMProcInfo *p=byPid[@(a.pid)];
+        if (p) { a.proc=p; a.isRunning=YES; }
+        else { NSString *exe=a.bundlePath.lastPathComponent.stringByDeletingPathExtension; a.proc=nil; a.pid=0; a.isRunning=NO;
+            for (JMProcInfo *q in _procs) if (q.isApp && [q.path containsString:[NSString stringWithFormat:@"/%@.app/",exe]]) { a.proc=q; a.pid=q.pid; a.isRunning=YES; break; } }
     }
-    [self collectNetUsage];      /* 内部 20s 节流，快速刷新也会真正触发 */
-    [self applyNetUsageToApps];
-    [self collectSystemIdentity];
-    _sys.thermalLevel = [self thermalLevel];
-    [self collectCounts];
-    _lastRefresh = [NSDate timeIntervalSinceReferenceDate];
-    _prevSampleTime = [NSDate timeIntervalSinceReferenceDate];
+    [self collectNetUsage]; [self applyNetUsageToApps]; [self collectSystemIdentity]; _sys.thermalLevel=[self thermalLevel];
+    [self collectCounts]; _sampleStamp=[NSDate timeIntervalSinceReferenceDate]; _prevSampleTime=_sampleStamp;
 }
 
-- (void)refreshAll {
-    [self collectNetwork];
-    [self collectMemory];
-    [self collectDisk];
-    [self collectBattery];
-    [self collectSystemIdentity];
-    _procs = [self collectProcessesWithNetmap:nil];
-    _apps = [self.inventory loadAppsWithProcs:_procs];
-    [self mergeRootSnapshot];
-    [self collectNetUsage];
-    [self applyNetUsageToApps];
-    _tweaks = [self.inventory loadTweaks];
-    _sys.thermalLevel = [self thermalLevel];
-    _sys.crashCount = [self.inventory crashCount];
-    [self collectCounts];
-    _lastRefresh = [NSDate timeIntervalSinceReferenceDate];
-    _prevSampleTime = [NSDate timeIntervalSinceReferenceDate];
+- (void)collectAll {
+    [self collectNetwork]; [self collectMemory]; [self collectDisk]; [self collectBattery]; [self collectSystemIdentity];
+    _procs=[self collectProcessesWithNetmap:nil]; _apps=[self.inventory loadAppsWithProcs:_procs]; [self mergeRootSnapshot];
+    [self collectNetUsage]; [self applyNetUsageToApps]; _tweaks=[self.inventory loadTweaks];
+    _sys.thermalLevel=[self thermalLevel]; _sys.crashCount=[self.inventory crashCount]; [self collectCounts];
+    _sampleStamp=[NSDate timeIntervalSinceReferenceDate]; _prevSampleTime=_sampleStamp;
 }
 
 #pragma mark - 排序 / 搜索

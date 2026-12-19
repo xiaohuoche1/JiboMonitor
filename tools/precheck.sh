@@ -63,6 +63,28 @@ check "IOMasterPort 未被调用(助手)" "dlsym(iokit, \"IOMasterPort\")" "jmct
 check "kIOMasterPortDefault 直接用" "mach_port_t port = 0;" "JiboMonitor/JMCollector.m" "present"
 check "流量失效清空" "invalidateNetUsage" "JiboMonitor/JMCollector.m" "present"
 
+echo "=== 4. 主线程卡死回归 ==="
+if grep -rn "JMRootBridge class] killPid" JiboMonitor/UI >/dev/null 2>&1; then
+  echo "FAIL UI 里仍有同步结束进程（会冻住界面）"; FAIL=1
+else
+  echo "OK   结束进程全部走异步接口"
+fi
+if grep -rn "refreshAll\]\|refreshFast\]" JiboMonitor/UI >/dev/null 2>&1 || grep -n "refreshAll\]" JiboMonitor/main.m >/dev/null 2>&1; then
+  echo "FAIL 仍在主线程直接触发全量采集"; FAIL=1
+else
+  echo "OK   采集只在后台队列执行"
+fi
+if grep -q "collectCounts" JiboMonitor/JMCollector.m && grep -q "collectCounts;" JiboMonitor/JMCollector.m; then
+  echo "OK   collectCounts 声明与实现齐全"
+else
+  echo "FAIL collectCounts 缺失"; FAIL=1
+fi
+if grep -q "JMThumbnailImage" JiboMonitor/JMInventory.m; then
+  echo "OK   应用图标读盘即缩略"
+else
+  echo "FAIL 图标未缩略（大黄图会拖死内存）"; FAIL=1
+fi
+
 echo
 if [ "$FAIL" = "0" ]; then echo "全部通过"; else echo "有失败项"; fi
 exit $FAIL

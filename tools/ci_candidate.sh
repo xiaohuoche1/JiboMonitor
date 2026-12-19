@@ -3,6 +3,9 @@ set -Eeuo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 mkdir -p dist
+NAME=JiboMonitor
+VERSION=$(awk '/^Version:/{print $2}' layout/DEBIAN/control | tr -d "\r")
+echo "building $NAME $VERSION"
 publish() {
   rc=$?
   trap - EXIT
@@ -10,14 +13,14 @@ publish() {
   cp build-*.log dist/ 2>/dev/null
   git rev-parse HEAD > dist/SOURCE_COMMIT.txt
   printf '{"run_id":"%s","run_url":"https://github.com/%s/actions/runs/%s","build_exit":%s,"device_tested":false}\n' "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$rc" > dist/RUN_INFO.json
-  git archive --format=tar.gz HEAD > dist/JiboMonitor-1.0.4-iokit-fix-source.tar.gz
+  git archive --format=tar.gz HEAD > dist/$NAME-$VERSION-source.tar.gz
   (cd dist && shasum -a 256 *.deb *.tar.gz > SHA256SUMS.txt)
-  target="delivery-iokit-fix-$GITHUB_RUN_ID"
+  target="delivery-$VERSION-$GITHUB_RUN_ID"
   work="$RUNNER_TEMP/jm-delivery-$GITHUB_RUN_ID"
   git config user.name jibo-ci
   git config user.email ci@jibo.local
   git worktree add --detach "$work" HEAD
-  (cd "$work" && git checkout --orphan "$target" && git rm -rf . >/dev/null && cp -R "$ROOT/dist/." . && git add -f . && git commit -qm "JiboMonitor iokit-fix build $GITHUB_RUN_ID exit=$rc" && git push origin "HEAD:refs/heads/$target")
+  (cd "$work" && git checkout --orphan "$target" && git rm -rf . >/dev/null && cp -R "$ROOT/dist/." . && git add -f . && git commit -qm "$NAME $VERSION build $GITHUB_RUN_ID exit=$rc" && git push origin "HEAD:refs/heads/$target")
   pushed=$?
   if [ "$pushed" -ne 0 ]; then echo '::error::delivery push failed'; exit 1; fi
   exit "$rc"
@@ -51,6 +54,9 @@ sh tools/precheck.sh
 xcrun clang -Wall -Wextra -Werror -Iinclude tools/test_iokit_abi.c -framework CoreFoundation -o "$RUNNER_TEMP/test_iokit_abi"
 "$RUNNER_TEMP/test_iokit_abi"
 python3 tools/test_iokit_contract.py
+python3 tools/test_bridge_process.py
+xcrun clang -Wall -Wextra -Werror tools/test_inventory_walk.c -o "$RUNNER_TEMP/test_inventory_walk"
+"$RUNNER_TEMP/test_inventory_walk"
 for scheme in rootless roothide; do
   if [ "$scheme" = rootless ]; then export THEOS="$RUNNER_TEMP/theos"; else export THEOS="$RUNNER_TEMP/theos-rh"; fi
   rm -rf .theos packages
@@ -60,7 +66,7 @@ for scheme in rootless roothide; do
   fi
   ls packages/*.deb
   python3 tools/collect_deb.py "$scheme"
-  python3 tools/finalize_deb.py "dist/JiboMonitor_$scheme.deb" "$scheme"
-  python3 tools/verify_candidate.py "dist/JiboMonitor_$scheme.deb" "$scheme"
+  python3 tools/finalize_deb.py "dist/$NAME-$VERSION-test-$scheme.deb" "$scheme"
+  python3 tools/verify_candidate.py "dist/$NAME-$VERSION-test-$scheme.deb" "$scheme"
 done
-printf 'JiboMonitor 1.0.4 iokit-fix candidate. Select one matching your jailbreak. Built with Apple SDK. Not device-tested. See verification JSON and SHA256SUMS.txt.\n' > dist/README.txt
+printf 'JiboMonitor %s 卡顿修复测试包。请按越狱方式选择 rootless(无根) 或 roothide(隐根)。Apple SDK 构建，未上真机验证，详见 verification JSON 与 SHA256SUMS.txt。\n' "$VERSION" > dist/README.txt

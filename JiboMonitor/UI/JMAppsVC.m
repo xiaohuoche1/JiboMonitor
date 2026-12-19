@@ -13,6 +13,7 @@
     JMSortKey _sort;
     BOOL _asc;
     NSTimer *_timer;
+    NSUInteger _lastRowCount;
 }
 @end
 
@@ -59,9 +60,24 @@
                                                              target:self action:@selector(toggleOrder)];
     self.navigationItem.rightBarButtonItem = sortBtn;
 
-    [[JMCollector shared] refreshAll];
+    [[JMCollector shared] refreshAllAsync:^(JMCollector *collector) {
+        if (self.navigationController) [self reload];
+    }];
     [self reload];
-    _timer = [NSTimer scheduledTimerWithTimeInterval:3.0 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    if (!_timer) {
+        _timer = [NSTimer scheduledTimerWithTimeInterval:3.0 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+    }
+    [[JMCollector shared] refreshFastAsync:^(JMCollector *collector) {
+        if (self.navigationController) [self reload];
+    }];
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [_timer invalidate];
+    _timer = nil;
 }
 - (void)dealloc { [_timer invalidate]; }
 - (void)viewDidLayoutSubviews {
@@ -90,7 +106,12 @@
         [UIImage systemImageNamed:(_asc ? @"arrow.up" : @"arrow.down")];
     [self reload];
 }
-- (void)tick { [[JMCollector shared] refreshFast]; [self reload]; }
+- (void)tick {
+    if (!self.viewIfLoaded.window) return;
+    [[JMCollector shared] refreshFastAsync:^(JMCollector *collector) {
+        if (self.viewIfLoaded.window) [self reload];
+    }];
+}
 - (void)updateSearchResultsForSearchController:(UISearchController *)c { [self reload]; }
 - (void)reload {
     JMCollector *col = [JMCollector shared];
@@ -112,7 +133,19 @@
         if (_asc) return va < vb ? NSOrderedAscending : NSOrderedDescending;
         return va > vb ? NSOrderedAscending : NSOrderedDescending;
     }];
-    [_tv reloadData];
+
+    NSUInteger n = _data.count;
+    if (n != _lastRowCount) {
+        _lastRowCount = n;
+        [_tv reloadData];
+        return;
+    }
+    /* 行数没变就只改可见行的数值：3 秒一次 reloadData 会把正在进行的滚动/惯性
+       直接掐断，用户看到的就是"列表一顿一顿甚至卡住"。 */
+    for (JMAppCell *cell in _tv.visibleCells) {
+        NSIndexPath *ip = [_tv indexPathForCell:cell];
+        if (ip && (NSUInteger)ip.row < n) [cell configureWithApp:_data[ip.row] sort:_sort rank:ip.row + 1];
+    }
 }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return _data.count; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
@@ -147,12 +180,11 @@
     UIContextualAction *killAct = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
                                                                          title:@"结束"
                                                                        handler:^(UIContextualAction *act, UIView *v, void (^done)(BOOL)) {
-        [[JMRootBridge class] killPid:a.pid];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [[JMCollector shared] refreshFast];
-            [t reloadData];
-        });
         done(YES);
+        /* 助手往返要几百毫秒甚至几秒，必须异步，否则整个列表冻住 */
+        [JMRootBridge killPid:a.pid completion:^(BOOL ok) {
+            [[JMCollector shared] refreshFastAsync:^(JMCollector *collector) { [self reload]; }];
+        }];
     }];
     killAct.image = [UIImage systemImageNamed:@"xmark.circle"];
     return [UISwipeActionsConfiguration configurationWithActions:@[killAct, protAct]];
@@ -168,6 +200,7 @@
     NSMutableArray<JMStatTile *> *_tiles;
     UILabel *_protectLabel;
     UIButton *_protectBtn, *_killBtn;
+    NSTimer *_timer;
 }
 @end
 
@@ -181,6 +214,24 @@
     self.title = _app.displayName;
     self.view.backgroundColor = [JMTheme bg];
     [self build];
+}
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refresh];
+    if (!_timer) {
+        _timer = [NSTimer scheduledTimerWithTimeInterval:3.0 target:self
+                                                selector:@selector(tickDetail) userInfo:nil repeats:YES];
+    }
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [_timer invalidate];
+    _timer = nil;
+}
+- (void)dealloc { [_timer invalidate]; }
+- (void)tickDetail {
+    if (!self.viewIfLoaded.window) return;
+    [self refresh];
 }
 - (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews]; [self layout]; }
 
@@ -265,6 +316,12 @@
 }
 
 - (void)refresh {
+    /* 每次都用最新快照里的同名应用，别抱着进页面时那份旧对象读一整天 */
+    if (_app.bundleId.length) {
+        for (JMAppInfo *a in _col.apps) {
+            if ([a.bundleId isEqualToString:_app.bundleId]) { _app = a; break; }
+        }
+    }
     JMProcInfo *p = _app.proc;
     JMSystemInfo *sys = _col.system;
 
@@ -357,6 +414,7 @@
 }
 
 - (void)doKill {
+    if (!_app.isRunning || _app.pid <= 1) return;
     if ([[JMProtector shared] isProtected:_app.bundleId]) {
         UIAlertController *al = [UIAlertController alertControllerWithTitle:@"该应用受保护"
             message:@"先取消保护才能结束进程。" preferredStyle:UIAlertControllerStyleAlert];
@@ -364,11 +422,18 @@
         [self presentViewController:al animated:YES completion:nil];
         return;
     }
-    [[JMRootBridge class] killPid:_app.pid];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [[JMCollector shared] refreshFast];
-        [self refresh];
-    });
+    _killBtn.enabled = NO;
+    int pid = _app.pid;
+    __weak typeof(self) weakSelf = self;
+    [JMRootBridge killPid:pid completion:^(BOOL ok) {
+        /* 助手返回后再刷一次快照，然后按新数据重画（这里只能调 refresh） */
+        [[JMCollector shared] refreshFastAsync:^(JMCollector *collector) {
+            typeof(self) s = weakSelf;
+            if (!s) return;
+            s->_killBtn.enabled = YES;
+            [s refresh];
+        }];
+    }];
 }
 - (void)doProtect {
     BOOL prot = [[JMProtector shared] isProtected:_app.bundleId];

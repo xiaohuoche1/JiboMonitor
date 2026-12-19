@@ -7,6 +7,9 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <poll.h>
+#include <time.h>
+#include <math.h>
 #include <sys/wait.h>
 extern char **environ;
 
@@ -370,6 +373,11 @@ extern char **environ;
 @end
 
 /* ================= 进程保护 ================= */
+@interface JMProtector ()
+/* Runs helper off-main; completion is delivered on main. */
+- (void)setDaemonEnabled:(BOOL)on completion:(void (^)(NSDictionary * _Nullable result))completion;
+@end
+
 @implementation JMProtector {
     NSMutableDictionary<NSString *, JMProtectEntry *> *_map;
 }
@@ -396,14 +404,19 @@ extern char **environ;
 - (void)reload {
     [_map removeAllObjects];
     NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:[self protectFilePath]];
+    if (![d isKindOfClass:[NSDictionary class]]) return;
+    NSUInteger loaded = 0;
     for (NSString *bid in d) {
+        if (![bid isKindOfClass:[NSString class]] || bid.length == 0 || bid.length > 255 || loaded >= 2048) continue;
         JMProtectEntry *e = [JMProtectEntry new];
         e.bundleId = bid;
-        e.displayName = d[bid][@"name"] ?: bid;
+        NSString *name = [d[bid][@"name"] isKindOfClass:[NSString class]] ? d[bid][@"name"] : bid;
+        e.displayName = name.length > 256 ? [name substringToIndex:256] : name;
         e.pid = [d[bid][@"pid"] intValue];
         e.addedAt = [d[bid][@"addedAt"] doubleValue];
         e.respawnCount = [d[bid][@"respawn"] unsignedIntegerValue];
         _map[bid] = e;
+        loaded++;
     }
 }
 - (void)flush {
@@ -424,11 +437,13 @@ extern char **environ;
     [s writeToFile:dp atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 - (BOOL)addProtection:(NSString *)bundleId name:(NSString *)name {
-    if (!bundleId.length) return NO;
+    if (![bundleId isKindOfClass:[NSString class]] || bundleId.length == 0 || bundleId.length > 255) return NO;
     if (_map[bundleId]) return YES;
+    if (_map.count >= 2048) return NO;
     JMProtectEntry *e = [JMProtectEntry new];
     e.bundleId = bundleId;
-    e.displayName = name.length ? name : bundleId;
+    NSString *safeName = [name isKindOfClass:[NSString class]] && name.length ? name : bundleId;
+    e.displayName = safeName.length > 256 ? [safeName substringToIndex:256] : safeName;
     e.addedAt = [NSDate timeIntervalSinceReferenceDate];
     _map[bundleId] = e;
     [self flush];
@@ -451,10 +466,17 @@ extern char **environ;
     return kill(pid, 0) == 0;
 }
 - (void)setDaemonEnabled:(BOOL)on {
-    NSString *helper = [JMRootBridge helperPath];
-    NSMutableArray *args = [NSMutableArray arrayWithObject:(on ? @"protect-start" : @"protect-stop")];
-    [JMRootBridge runJSON:args timeout:6.0];
-    (void)helper;
+    [self setDaemonEnabled:on completion:nil];
+}
+- (void)setDaemonEnabled:(BOOL)on completion:(nullable void (^)(NSDictionary * _Nullable result))completion {
+    static dispatch_queue_t daemonQueue;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ daemonQueue = dispatch_queue_create("com.jibo.monitor.protection-helper", DISPATCH_QUEUE_SERIAL); });
+    dispatch_async(daemonQueue, ^{
+        NSString *verb = on ? @"protect-start" : @"protect-stop";
+        NSDictionary *result = [JMRootBridge runJSON:@[ verb ] timeout:6.0];
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(result); });
+    });
 }
 @end
 
@@ -478,75 +500,128 @@ extern char **environ;
     return p.length && [[NSFileManager defaultManager] isExecutableFileAtPath:p];
 }
 
-/* 以 root 跑命助手：优先 sudo -n、其次直接 exec（若本进程已是 root） */
+/* Run an argv vector (never a shell) with a hard wall-clock and output bound. */
+static NSTimeInterval jm_monotonic_time(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (NSTimeInterval)ts.tv_sec + (NSTimeInterval)ts.tv_nsec / 1e9;
+}
+
 static NSDictionary *jm_run_cmd(NSArray<NSString *> *argv, NSTimeInterval timeoutSec) {
     if (argv.count == 0) return nil;
     int fds[2];
     if (pipe(fds) != 0) return nil;
     posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
+    posix_spawnattr_t attr;
+    if (posix_spawn_file_actions_init(&fa) != 0 || posix_spawnattr_init(&attr) != 0) {
+        close(fds[0]); close(fds[1]); return nil;
+    }
     posix_spawn_file_actions_adddup2(&fa, fds[1], STDOUT_FILENO);
     posix_spawn_file_actions_adddup2(&fa, fds[1], STDERR_FILENO);
     posix_spawn_file_actions_addclose(&fa, fds[0]);
     posix_spawn_file_actions_addclose(&fa, fds[1]);
+    /* Kill the helper and any descendants that inherit its output pipe. */
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+    posix_spawnattr_setpgroup(&attr, 0);
 
     NSUInteger n = argv.count;
     char **args = calloc(n + 1, sizeof(char *));
-    for (NSUInteger i = 0; i < n; i++) args[i] = strdup(argv[i].UTF8String);
-    args[n] = NULL;
-
+    if (!args) {
+        posix_spawn_file_actions_destroy(&fa); posix_spawnattr_destroy(&attr);
+        close(fds[0]); close(fds[1]); return nil;
+    }
+    BOOL validArgs = YES;
+    for (NSUInteger i = 0; i < n; i++) {
+        const char *utf8 = argv[i].UTF8String;
+        if (!utf8 || !(args[i] = strdup(utf8))) { validArgs = NO; break; }
+    }
     pid_t pid = 0;
-    int rc = posix_spawn(&pid, args[0], &fa, NULL, args, environ);
+    int rc = validArgs ? posix_spawn(&pid, args[0], &fa, &attr, args, environ) : ENOMEM;
     posix_spawn_file_actions_destroy(&fa);
+    posix_spawnattr_destroy(&attr);
     for (NSUInteger i = 0; i < n; i++) free(args[i]);
     free(args);
     if (rc != 0) { close(fds[0]); close(fds[1]); return nil; }
 
     close(fds[1]);
+    int flags = fcntl(fds[0], F_GETFL, 0);
+    if (flags >= 0) fcntl(fds[0], F_SETFL, flags | O_NONBLOCK);
     NSMutableData *data = [NSMutableData data];
-    fcntl(fds[0], F_SETFL, O_NONBLOCK);
-    NSTimeInterval start = [NSDate timeIntervalSinceReferenceDate];
-    char buf[4096];
+    const NSUInteger maxOutput = 1024 * 1024;
+    NSTimeInterval limit = timeoutSec > 0 ? timeoutSec : 0.01;
+    NSTimeInterval deadline = jm_monotonic_time() + limit;
     int status = 0;
-    while (1) {
-        ssize_t r = read(fds[0], buf, sizeof(buf));
-        if (r > 0) { [data appendBytes:buf length:r]; continue; }
-        if (r == 0) break;
-        pid_t w = waitpid(pid, &status, WNOHANG);
-        if (w == pid) {
-            while ((r = read(fds[0], buf, sizeof(buf))) > 0) [data appendBytes:buf length:r];
-            break;
+    BOOL reaped = NO, statusValid = NO, eof = NO, timedOut = NO;
+    char buf[4096];
+    while (!(reaped && eof)) {
+        NSTimeInterval remain = deadline - jm_monotonic_time();
+        if (remain <= 0) { timedOut = YES; break; }
+        struct pollfd pfd = { eof ? -1 : fds[0], POLLIN | POLLHUP | POLLERR, 0 };
+        int ms = (int)ceil(MIN(remain * 1000.0, 1000.0));
+        int pr;
+        do { pr = poll(&pfd, 1, ms); } while (pr < 0 && errno == EINTR);
+        if (pr < 0) { timedOut = YES; break; }
+        if (pr > 0 && !eof) {
+            for (;;) {
+                ssize_t got = read(fds[0], buf, sizeof(buf));
+                if (got > 0) {
+                    NSUInteger keep = MIN((NSUInteger)got, maxOutput - data.length);
+                    if (keep) [data appendBytes:buf length:keep];
+                    if (data.length >= maxOutput) { timedOut = YES; break; }
+                    continue;
+                }
+                if (got == 0) eof = YES;
+                else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) eof = YES;
+                break;
+            }
+            if (timedOut) break;
         }
-        if ([NSDate timeIntervalSinceReferenceDate] - start > timeoutSec) {
-            kill(pid, SIGKILL);
-            break;
+        if (!reaped) {
+            pid_t w;
+            do { w = waitpid(pid, &status, WNOHANG); } while (w < 0 && errno == EINTR);
+            if (w == pid) { reaped = YES; statusValid = YES; }
+            else if (w < 0 && errno == ECHILD) reaped = YES;
         }
-        usleep(20000);
+        if (pr == 0 && reaped && eof) break;
+    }
+    if (!reaped || !eof || timedOut) {
+        timedOut = timedOut || jm_monotonic_time() >= deadline;
+        /* The process-group leader may have exited while a descendant owns pipe. */
+        kill(-pid, SIGKILL);
+        kill(pid, SIGKILL);
+        if (!reaped) {
+            pid_t w;
+            do { w = waitpid(pid, &status, 0); } while (w < 0 && errno == EINTR);
+            reaped = (w == pid || (w < 0 && errno == ECHILD));
+            statusValid = (w == pid);
+        }
     }
     close(fds[0]);
     NSString *out = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
-    return @{ @"out": out, @"status": @(WIFEXITED(status) ? WEXITSTATUS(status) : -1) };
+    NSInteger exitStatus = statusValid && WIFEXITED(status) ? WEXITSTATUS(status) :
+                           (statusValid && WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1);
+    return @{ @"out": out, @"status": @(exitStatus), @"timedOut": @(timedOut), @"statusValid": @(statusValid) };
 }
 
 + (nullable NSDictionary *)runJSON:(NSArray<NSString *> *)args timeout:(NSTimeInterval)to {
     NSString *helper = [self helperPath];
-    if (![self available]) return @{ @"error": @"助手未安装" };
+    if (![self available]) return @{ @"error": @"助手未安装", @"_status": @(-1) };
 
-    /* 第一优先：直接执行。助手是 setuid root（chmod 4755），直接跑就有 euid 0。
-       1.0.2 先找 sudo，找不到就报「缺少 sudo」直接放弃 —— setuid 助手永远没被调用过。 */
+    /* Always exec a fixed helper path with an argv vector; never invoke a shell. */
     NSMutableArray *direct = [NSMutableArray arrayWithObject:helper];
     [direct addObjectsFromArray:args];
+    NSTimeInterval started = jm_monotonic_time();
     NSDictionary *r = jm_run_cmd(direct, to);
+    /* A timeout is terminal: do not start a second full-length sudo attempt. */
+    if ([r[@"timedOut"] boolValue])
+        return @{ @"error": @"助手执行超时", @"timeout": @YES, @"_status": r[@"status"] ?: @(-1), @"_raw": r[@"out"] ?: @"" };
 
-    /* 直接执行拿不到权限（非 setuid 生效的场景）再走 sudo */
     BOOL denied = NO;
     if (r) {
         NSString *out = r[@"out"] ?: @"";
         NSInteger st = [r[@"status"] integerValue];
-        if ([out containsString:@"need root"] || [out containsString:@"Operation not permitted"] ||
-            (![out containsString:@"{"] && st != 0)) {
-            denied = YES;
-        }
+        denied = [out containsString:@"need root"] || [out containsString:@"Operation not permitted"] ||
+                 (![out containsString:@"{"] && st != 0);
     } else {
         denied = YES;
     }
@@ -554,27 +629,30 @@ static NSDictionary *jm_run_cmd(NSArray<NSString *> *argv, NSTimeInterval timeou
     if (denied) {
         NSArray *sudos = @[ @"/var/jb/usr/bin/sudo", @"/usr/bin/sudo" ];
         NSString *sudo = nil;
-        for (NSString *s in sudos) {
-            if ([[NSFileManager defaultManager] isExecutableFileAtPath:s]) { sudo = s; break; }
+        for (NSString *candidate in sudos) {
+            if ([[NSFileManager defaultManager] isExecutableFileAtPath:candidate]) { sudo = candidate; break; }
         }
-        if (sudo) {
+        NSTimeInterval remaining = to - (jm_monotonic_time() - started);
+        if (sudo && remaining > 0.01) {
             NSMutableArray *argv = [NSMutableArray arrayWithObjects:sudo, @"-n", helper, nil];
             [argv addObjectsFromArray:args];
-            NSDictionary *r2 = jm_run_cmd(argv, to);
+            NSDictionary *r2 = jm_run_cmd(argv, remaining);
             if (r2) r = r2;
+            if ([r[@"timedOut"] boolValue])
+                return @{ @"error": @"助手执行超时", @"timeout": @YES, @"_status": r[@"status"] ?: @(-1), @"_raw": r[@"out"] ?: @"" };
         }
     }
-    if (!r) return @{ @"error": @"启动失败" };
-    NSString *out = r[@"out"];
+    if (!r) return @{ @"error": @"启动失败", @"_status": @(-1) };
+    NSString *out = r[@"out"] ?: @"";
     NSData *d = [out dataUsingEncoding:NSUTF8StringEncoding];
     id json = d.length ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
     if ([json isKindOfClass:[NSDictionary class]]) {
         NSMutableDictionary *m = [json mutableCopy];
-        m[@"_status"] = r[@"status"];
+        m[@"_status"] = r[@"status"] ?: @(-1);
         m[@"_raw"] = out;
         return m;
     }
-    return @{ @"_status": r[@"status"], @"_raw": out };
+    return @{ @"_status": r[@"status"] ?: @(-1), @"_raw": out };
 }
 + (BOOL)killPid:(int)pid {
     if (pid <= 1) return NO;
@@ -587,6 +665,41 @@ static NSDictionary *jm_run_cmd(NSArray<NSString *> *argv, NSTimeInterval timeou
     if (!bundleId.length) return NO;
     NSDictionary *r = [self runJSON:@[ @"kill", @"--bundle", bundleId ] timeout:6];
     return [r[@"ok"] boolValue];
+}
+
+/* 结束进程会阻塞到助手返回（最长 5–6 秒），绝不能在主线程直接调用，
+   否则用户一点「结束」整个界面就卡住。统一丢到独立串行队列，结果回主线程。 */
+static dispatch_queue_t jm_kill_queue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t o;
+    dispatch_once(&o, ^{
+        q = dispatch_queue_create("com.jibo.monitor.kill", DISPATCH_QUEUE_SERIAL);
+        dispatch_set_target_queue(q, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+    });
+    return q;
+}
+
++ (void)killPid:(int)pid completion:(nullable void (^)(BOOL ok))completion {
+    if (pid <= 1) {
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
+        return;
+    }
+    dispatch_async(jm_kill_queue(), ^{
+        BOOL ok = [self killPid:pid];
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
+    });
+}
+
++ (void)killBundleId:(NSString *)bundleId completion:(nullable void (^)(BOOL ok))completion {
+    if (!bundleId.length) {
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
+        return;
+    }
+    NSString *bid = [bundleId copy];
+    dispatch_async(jm_kill_queue(), ^{
+        BOOL ok = [self killBundleId:bid];
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
+    });
 }
 + (NSArray<NSDictionary *> *)rootProcessList {
     NSDictionary *r = [self runJSON:@[ @"ps" ] timeout:8];

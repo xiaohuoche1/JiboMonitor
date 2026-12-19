@@ -136,7 +136,9 @@
     [_tv registerClass:[JMTweakCell class] forCellReuseIdentifier:@"tweak"];
     [self.view addSubview:_tv];
 
-    [[JMCollector shared] refreshAll];
+    [[JMCollector shared] refreshAllAsync:^(JMCollector *collector) {
+        if (self.viewIfLoaded.window) [self reload];
+    }];
     [self reload];
 }
 
@@ -200,6 +202,7 @@
     BOOL _scanning;
     UIProgressView *_prog;
     UILabel *_progLabel;
+    NSUInteger _matchedCount;
 }
 @end
 
@@ -323,63 +326,59 @@
     _prog.progress = 0;
 
     __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    [[JMCollector shared] scanAsyncWithProgress:^(NSString *stage, double progress) {
         typeof(self) s = weakSelf;
-        NSArray *steps = @[@"采集进程列表", @"读取能耗与内存", @"扫描已安装应用", @"读取插件数据库", @"交叉比对异常"];
-        for (NSUInteger i = 0; i < steps.count; i++) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                s->_progLabel.text = steps[i];
-                [s->_prog setProgress:(i + 1) / (float)steps.count animated:YES];
-            });
-            if (i == 0) {
-                [[JMCollector shared] refreshFast];
-            } else if (i == 1) {
-                usleep(300000);
-                [[JMCollector shared] refreshFast];
-            } else if (i == 2) {
-                usleep(200000);
-            } else if (i == 3) {
-                [[JMCollector shared] refreshAll];
-            } else {
-                usleep(100000);
-            }
-        }
-        JMCollector *c = [JMCollector shared];
-        [[JMAnomalyDetector shared] feed:c.procs apps:c.apps tweaks:c.tweaks];
-        JMScanReport *r = [[JMAnomalyDetector shared] analyzeWithSystem:c.system
-                                                                  procs:c.procs
-                                                                   apps:c.apps
-                                                                 tweaks:c.tweaks];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            s->_scanning = NO;
-            s->_scanBtn.enabled = YES;
-            [s->_scanBtn setTitle:@"⚡ 一键扫描" forState:UIControlStateNormal];
-            s->_prog.hidden = YES; s->_progLabel.hidden = YES;
-            s->_report = r;
+        if (!s) return;
+        s->_progLabel.text = stage ?: @"扫描中…";
+        [s->_prog setProgress:(float)MAX(0, MIN(1, progress)) animated:YES];
+    } completion:^(JMScanReport *report, BOOL cancelled) {
+        typeof(self) s = weakSelf;
+        if (!s) return;
+        s->_scanning = NO;
+        s->_scanBtn.enabled = YES;
+        [s->_scanBtn setTitle:@"⚡ 一键扫描" forState:UIControlStateNormal];
+        s->_prog.hidden = YES; s->_progLabel.hidden = YES;
+        if (report) {
+            s->_report = report;
             [s reload];
-            if (s.onFinished) s.onFinished(r);
-        });
-    });
+            if (s.onFinished) s.onFinished(report);
+        } else if (cancelled) {
+            s->_progLabel.text = @"扫描已取消";
+        }
+    }];
 }
 
 - (void)filterChanged {
     NSInteger idx = _seg.selectedSegmentIndex;
     NSArray *all = _report.anomalies ?: @[];
+    NSArray *matched = all;
     switch (idx) {
-        case 1: _filtered = [all filteredArrayUsingPredicate:
+        case 1: matched = [all filteredArrayUsingPredicate:
                     [NSPredicate predicateWithBlock:^BOOL(JMAnomaly *a, NSDictionary *b) { return a.severity == JMSeverityCritical; }]];
                 break;
-        case 2: _filtered = [all filteredArrayUsingPredicate:
+        case 2: matched = [all filteredArrayUsingPredicate:
                     [NSPredicate predicateWithBlock:^BOOL(JMAnomaly *a, NSDictionary *b) { return a.severity == JMSeverityWarn; }]];
                 break;
-        case 3: _filtered = [all filteredArrayUsingPredicate:
+        case 3: matched = [all filteredArrayUsingPredicate:
                     [NSPredicate predicateWithBlock:^BOOL(JMAnomaly *a, NSDictionary *b) { return a.severity == JMSeverityInfo; }]];
                 break;
-        case 4: _filtered = [all filteredArrayUsingPredicate:
+        case 4: matched = [all filteredArrayUsingPredicate:
                     [NSPredicate predicateWithBlock:^BOOL(JMAnomaly *a, NSDictionary *b) { return a.isProcess && a.killable; }]];
                 break;
-        default: _filtered = all; break;
+        default: break;
     }
+    /* 这一页的表格放在滚动视图里、高度按行数撑开：行数一多就会在主线程一次性
+       建出上百个 Cell（每个都要画图标），点开「体检」的瞬间就卡住。
+       只渲染最严重的前 MAX_SCAN_ROWS 条，其余用文案说明。 */
+    static const NSUInteger MAX_SCAN_ROWS = 60;
+    _matchedCount = matched.count;
+    _filtered = matched.count > MAX_SCAN_ROWS
+        ? [matched subarrayWithRange:NSMakeRange(0, MAX_SCAN_ROWS)]
+        : matched;
+    _heroHint.text = matched.count > MAX_SCAN_ROWS
+        ? [NSString stringWithFormat:@"共 %lu 条，列表只显示最严重的前 %lu 条；左滑可直接结束对应进程。",
+             (unsigned long)matched.count, (unsigned long)MAX_SCAN_ROWS]
+        : @"左滑某条异常可直接结束对应进程；受保护的应用会跳过。";
     [_tv reloadData];
     [self viewDidLayoutSubviews];
 }
@@ -422,9 +421,10 @@
                 [self presentViewController:w animated:YES completion:nil];
                 return;
             }
-            [[JMRootBridge class] killPid:a.pid];
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{ [self doScan]; });
+            int pid = a.pid;
+            [JMRootBridge killPid:pid completion:^(BOOL ok) {
+                [[JMCollector shared] refreshFastAsync:^(JMCollector *c) { [self doScan]; }];
+            }];
         }]];
         if (a.bundleId) {
             BOOL prot = [[JMProtector shared] isProtected:a.bundleId];
@@ -448,10 +448,12 @@
     UIContextualAction *act = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
         title:(prot ? @"已保护" : @"结束")
         handler:^(UIContextualAction *x, UIView *v, void (^done)(BOOL)) {
-        if (!prot) [[JMRootBridge class] killPid:a.pid];
         done(YES);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{ [self doScan]; });
+        if (prot) return;
+        int pid = a.pid;
+        [JMRootBridge killPid:pid completion:^(BOOL ok) {
+            [[JMCollector shared] refreshFastAsync:^(JMCollector *c) { [self doScan]; }];
+        }];
     }];
     act.image = [UIImage systemImageNamed:(prot ? @"lock.shield" : @"xmark.circle")];
     return [UISwipeActionsConfiguration configurationWithActions:@[act]];

@@ -72,4 +72,7 @@ NS_ASSUME_NONNULL_BEGIN
 /* 生成一个渐变圆角容器（供图标底色） */
 UIImage *JMAppIconImage(UIImage *src, CGFloat size, CGFloat radius);
 
+/* 读盘后立刻缩到 px 像素以内，避免把整张原图长期挂在模型里 */
+UIImage *JMThumbnailImage(UIImage *src, CGFloat px);
+
 NS_ASSUME_NONNULL_END

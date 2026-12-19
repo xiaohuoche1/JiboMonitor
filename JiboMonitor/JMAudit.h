@@ -84,6 +84,7 @@ typedef NS_ENUM(NSInteger, JMAnomalyKind) {
 - (BOOL)removeProtection:(NSString *)bundleId;
 - (BOOL)isProtected:(NSString *)bundleId;
 - (void)setDaemonEnabled:(BOOL)on;
+- (void)setDaemonEnabled:(BOOL)on completion:(nullable void (^)(NSDictionary * _Nullable result))completion;
 @end
 
 #pragma mark - 助手二进制桥（root 权限）
@@ -93,6 +94,9 @@ typedef NS_ENUM(NSInteger, JMAnomalyKind) {
 + (nullable NSDictionary *)runJSON:(NSArray<NSString *> *)args timeout:(NSTimeInterval)to;
 + (BOOL)killPid:(int)pid;
 + (BOOL)killBundleId:(NSString *)bundleId;
+/* 异步版本：内部在独立队列执行，回调一定在主线程。UI 只能调用这两个。 */
++ (void)killPid:(int)pid completion:(nullable void (^)(BOOL ok))completion;
++ (void)killBundleId:(NSString *)bundleId completion:(nullable void (^)(BOOL ok))completion;
 + (NSArray<NSDictionary *> *)rootProcessList;
 @end
 

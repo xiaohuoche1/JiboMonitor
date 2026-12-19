@@ -283,6 +283,23 @@
     return [UIColor colorWithHue:hue saturation:0.55 brightness:0.95 alpha:1.0];
 }
 + (UIImage *)glyphIconForText:(NSString *)text color:(UIColor *)color size:(CGFloat)size {
+    static NSCache *cache; static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; cache.countLimit = 256; });
+    CGFloat cr = 0, cg = 0, cb = 0, ca = 1;
+    [color getRed:&cr green:&cg blue:&cb alpha:&ca];
+    if (cr == 0 && cg == 0 && cb == 0) {
+        /* 灰度色（whiteColor/blackColor）getRed 会失败，按 CGColor 分量取值，
+           否则白底和黑底会撞同一个缓存键，图标颜色会串。 */
+        const CGFloat *comp = CGColorGetComponents(color.CGColor);
+        size_t n = CGColorGetNumberOfComponents(color.CGColor);
+        if (comp && n >= 2) { cr = cg = cb = comp[0]; ca = comp[n - 1]; }
+        else if (comp && n == 1) { cr = cg = cb = comp[0]; ca = 1; }
+    }
+    NSString *key = [NSString stringWithFormat:@"g|%@|%.1f|%.3f,%.3f,%.3f,%.3f",
+                     text.length > 2 ? [text substringToIndex:2] : text, size, cr, cg, cb, ca];
+    UIImage *hit = [cache objectForKey:key];
+    if (hit) return hit;
+
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size, size)
@@ -315,17 +332,42 @@
     [glyph drawAtPoint:CGPointMake((size - gs.width) / 2, (size - gs.height) / 2) withAttributes:attr];
     UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
+    if (img) [cache setObject:img forKey:key];
     return img;
 }
 @end
 
+/* 应用图标缩略：只在首次读盘时缩放一次，后续复用。
+   旧版直接把 1024/180 像素原图挂在每个 JMAppInfo 上，
+   上百个应用会撑出数百 MB 解码位图，滚动和界面刷新都会被内存压力拖死。 */
+UIImage *JMThumbnailImage(UIImage *src, CGFloat px) {
+    if (!src || px <= 0) return src;
+    CGFloat scale = src.scale > 0 ? src.scale : 1.0;
+    CGFloat w = src.size.width * scale, h = src.size.height * scale;
+    if (w <= 0 || h <= 0) return src;
+    if (w <= px && h <= px) return src;
+    CGFloat f = px / MAX(w, h);
+    CGSize out = CGSizeMake(MAX(1.0, floor(w * f)), MAX(1.0, floor(h * f)));
+    UIGraphicsBeginImageContextWithOptions(out, NO, 1.0);
+    [src drawInRect:CGRectMake(0, 0, out.width, out.height)];
+    UIImage *thumb = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return thumb ?: src;
+}
+
 UIImage *JMAppIconImage(UIImage *src, CGFloat size, CGFloat radius) {
     if (!src) return nil;
+    static NSCache *cache; static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; cache.countLimit = 512; });
+    NSString *key = [NSString stringWithFormat:@"i|%p|%.1f|%.1f", (__bridge void *)src, size, radius];
+    UIImage *hit = [cache objectForKey:key];
+    if (hit) return hit;
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0);
     UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size, size) cornerRadius:radius];
     [p addClip];
     [src drawInRect:CGRectMake(0, 0, size, size)];
     UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
+    if (out) [cache setObject:out forKey:key];
     return out;
 }
