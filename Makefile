@@ -1,5 +1,9 @@
-TARGET := iphone:clang:latest:15.0
+TARGET ?= iphone:clang:16.4:15.0
 ARCHS := arm64 arm64e
+
+# macOS runner 上没有 dpkg-deb，用 Theos 自带的 dm.pl 打包
+THEOS_PACKAGE_USE_DM := 1
+PACKAGE_FORMAT := gzip
 
 include $(THEOS)/makefiles/common.mk
 
@@ -20,6 +24,7 @@ JiboMonitor_FILES := \
 
 JiboMonitor_FRAMEWORKS := UIKit Foundation CoreGraphics QuartzCore
 JiboMonitor_LIBRARIES := sqlite3
+JiboMonitor_RESOURCE_FILES := $(wildcard $(THEOS_PROJECT_DIR)/JiboMonitor/AppIcon*.png)
 JiboMonitor_CFLAGS := -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable \
     -Wno-unused-function -Wno-nullability-completeness -Wno-unused-parameter
 JiboMonitor_CODESIGN_FLAGS := -S$(THEOS_PROJECT_DIR)/JiboMonitor/JiboMonitor.entitlements
@@ -37,4 +42,3 @@ include $(THEOS_MAKE_PATH)/aggregate.mk
 
 after-install::
 	install.exec "chmod 4755 /usr/bin/jmctl || true"
-	install.exec "uicache -a || true"
