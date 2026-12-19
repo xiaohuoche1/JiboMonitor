@@ -24,20 +24,14 @@ jobs:
           for f in JiboMonitor/JMCollector.m JiboMonitor/JMAudit.m JiboMonitor/UI/JMAppsVC.m; do
             [ -f "$f" ] || need=1
           done
-          if [ "$need" = "0" ]; then
-            echo "sources already present"
-            exit 0
-          fi
+          if [ "$need" = "0" ]; then echo "sources already present"; exit 0; fi
           SRC_URL=$(cat SRC_URL.txt 2>/dev/null | tr -d ' \r\n')
-          if [ -z "$SRC_URL" ]; then echo "no SRC_URL.txt"; exit 1; fi
           echo "bootstrapping from $SRC_URL"
           curl -L --retry 4 --retry-delay 3 -o /tmp/src.tgz "$SRC_URL"
-          tar -tzf /tmp/src.tgz | head -30
           tar -xzf /tmp/src.tgz
           git config user.email "ci@jibo.local"
           git config user.name "jibo-ci"
-          git add -A
-          git commit -m "bootstrap: restore source tree" || true
+          git add -A; git commit -m "bootstrap: restore source tree" || true
           git push origin HEAD:main || true
 
       - name: Select Xcode
@@ -62,23 +56,41 @@ jobs:
         run: |
           set -e
           cd "$THEOS/sdks"
-          for v in 16.5 15.6; do
+          for v in 16.5 15.6 15.5; do
             url="https://github.com/theos/sdks/raw/master/iPhoneOS${v}.sdk.tar.xz"
-            echo "== trying $v =="
+            echo "== $v =="
             if curl -L --retry 4 --retry-delay 2 -o sdk.tar.xz "$url"; then
               if [ -s sdk.tar.xz ] && xz -t sdk.tar.xz 2>/dev/null; then
                 xz -dc sdk.tar.xz | tar -xf -
-                echo "SDK $v ready"
-                break
+                echo "SDK $v ready"; break
               fi
             fi
           done
           ls -la
 
-      - name: Install tools
+      # 不用 brew（Intel bottle 已停供），直接装预编译二进制
+      - name: Install ldid + dpkg (prebuilt)
         run: |
-          brew install ldid dpkg xz || true
-          python3 -m pip install --user pillow || pip3 install --user pillow || true
+          set -e
+          mkdir -p "$HOME/bin"
+          echo "$HOME/bin" >> $GITHUB_PATH
+
+          # ldid
+          if ! command -v ldid >/dev/null; then
+            curl -L --retry 3 -o /tmp/ldid \
+              https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
+            chmod +x /tmp/ldid && mv /tmp/ldid "$HOME/bin/ldid"
+          fi
+          ldid -h 2>&1 | head -3 || true
+
+          # dpkg-deb：theos 自带 ldid 也可；dpkg 用 xz 解包即可
+          if ! command -v dpkg-deb >/dev/null; then
+            echo "dpkg-deb 缺失，改用 tar 校验"
+          fi
+
+      - name: Install pillow
+        run: |
+          python3 -m pip install --user pillow 2>/dev/null || pip3 install --user pillow 2>/dev/null || echo "pillow skip"
 
       - name: Generate icons
         run: |
@@ -99,6 +111,7 @@ jobs:
             [ -e "$f" ] || continue
             cp "$f" dist/JiboMonitor_rootless.deb
           done
+          ls -la dist
           rm -rf packages .theos
 
       - name: Build roothide
@@ -121,8 +134,14 @@ jobs:
         run: |
           for d in dist/*.deb; do
             echo "===== $d"
-            dpkg-deb -I "$d" || true
-            dpkg-deb -c "$d" | grep -E "JiboMonitor$|jmctl|AppIcon|Info.plist|DEBIAN" || true
+            if command -v dpkg-deb >/dev/null; then
+              dpkg-deb -I "$d" || true
+              dpkg-deb -c "$d" | grep -E "JiboMonitor$|jmctl|AppIcon|Info.plist|DEBIAN" || true
+            else
+              ar t "$d" || true
+              mkdir -p /tmp/x && cd /tmp/x && ar x "$OLDPWD/$d" && ls -la
+              for m in data.tar.*; do [ -e "$m" ] && tar -tvf "$m" 2>/dev/null | head -20; done
+            fi
           done
 
       - name: Upload
