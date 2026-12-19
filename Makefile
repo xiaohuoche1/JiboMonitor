@@ -37,13 +37,15 @@ JiboMonitor_INSTALL_PATH := /Applications
 
 include $(THEOS_MAKE_PATH)/application.mk
 
-TOOL_NAME := jmctl
-jmctl_FILES := jmctl/main.c
-jmctl_INSTALL_PATH := /usr/bin
-jmctl_CFLAGS := -O2 $(INC)
+# 注意：TOOL_NAME 不能叫 jmctl，源码目录就叫 jmctl/，会与产物路径冲突（EISDIR）
+TOOL_NAME := jibo-jmctl
+jibo-jmctl_FILES := jmctl/main.c
+jibo-jmctl_INSTALL_PATH := /usr/bin
+jibo-jmctl_CFLAGS := -O2 $(INC)
 include $(THEOS_MAKE_PATH)/tool.mk
 
 include $(THEOS_MAKE_PATH)/aggregate.mk
 
 after-install::
-	install.exec "chmod 4755 /usr/bin/jmctl || true"
+	install.exec "chmod 4755 /usr/bin/jibo-jmctl || true"
+	install.exec "ln -sf /usr/bin/jibo-jmctl /usr/bin/jmctl 2>/dev/null || true"
