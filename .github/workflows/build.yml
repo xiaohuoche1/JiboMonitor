@@ -17,10 +17,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Sync sources
+      - name: Sync sources (optional)
         run: |
           set +e
           WANT=$(cat SRC_URL.txt 2>/dev/null | tr -d ' \r\n')
+          if [ "$WANT" = "SKIP" ] || [ -z "$WANT" ]; then
+            echo "跳过外部同步，直接使用仓库源码"
+            ls JiboMonitor/*.m JiboMonitor/*.h JiboMonitor/UI/*.m 2>/dev/null | wc -l
+            exit 0
+          fi
           WANTVER=$(printf '%s' "$WANT" | shasum -a 256 | cut -c1-16)
           HAVEVER=$(cat .srcver.remote 2>/dev/null | tr -d ' \r\n')
           echo "want=$WANTVER have=$HAVEVER"
@@ -40,23 +45,19 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           xcodebuild -version | head -2
 
-      - name: Install Theos (rootless) + roothide Theos
+      - name: Install Theos (main + roothide)
         run: |
           set +e
           git clone -q --depth 1 https://github.com/theos/theos.git "$GITHUB_WORKSPACE/theos"
           git -C "$GITHUB_WORKSPACE/theos" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null
-          echo "main theos ok"
-          # roothide 的 scheme 只存在于 roothide 的 Theos 分支
           git clone -q --depth 1 https://github.com/roothide/theos.git "$GITHUB_WORKSPACE/theos-rh"
           git -C "$GITHUB_WORKSPACE/theos-rh" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null
-          echo "roothide theos ok"
-          ls "$GITHUB_WORKSPACE/theos/makefiles/package/schemes" 2>/dev/null
-          ls "$GITHUB_WORKSPACE/theos-rh/makefiles/package/schemes" 2>/dev/null
           echo "THEOS=$GITHUB_WORKSPACE/theos" >> $GITHUB_ENV
           echo "THEOS_RH=$GITHUB_WORKSPACE/theos-rh" >> $GITHUB_ENV
           echo "$GITHUB_WORKSPACE/theos/bin" >> $GITHUB_PATH
+          echo "theos ready"
 
-      - name: Link SDK for both Theos
+      - name: Link SDK
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           VER=$(xcrun --sdk iphoneos --show-sdk-version)
@@ -64,21 +65,18 @@ jobs:
             mkdir -p "$R/sdks"
             ln -sfn "$SDK" "$R/sdks/iPhoneOS${VER}.sdk"
           done
-          echo "linked iPhoneOS${VER}"
+          echo "SDK iPhoneOS${VER} linked"
 
       - name: Install ldid
         run: |
           mkdir -p "$HOME/bin"; echo "$HOME/bin" >> $GITHUB_PATH
           curl -sfL --retry 3 -o /tmp/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
           chmod +x /tmp/ldid; mv /tmp/ldid "$HOME/bin/ldid"
-          echo "ldid ready"
 
       - name: Generate icons
         run: |
           python3 tools/mkicon.py 2>&1 | tail -1
-          ls JiboMonitor/AppIcon*.png | head -2
 
-      # 必须显式 make（make clean 只清理，不编译）
       - name: Build rootless
         env:
           THEOS: ${{ github.workspace }}/theos
@@ -88,26 +86,17 @@ jobs:
           make THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-rootless.log 2>&1
           RC=$?
           echo "make RC=$RC"
-          echo "===== ERROR LINES ====="
-          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]|\*\*\*" build-rootless.log | head -40
-          echo "===== TAIL 25 ====="
-          tail -25 build-rootless.log
-          ls -la packages 2>/dev/null
-          if [ $RC -ne 0 ]; then echo "BUILD_RC_NONZERO"; fi
-          echo "===stage==="
-          ls -la .theos 2>/dev/null | head
+          echo "===== ERRORS ====="
+          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-rootless.log | head -40
+          echo "===== TAIL ====="
+          tail -20 build-rootless.log
 
       - name: Package rootless
         run: |
           set +e
           mkdir -p dist
-          cp packages/*.deb dist/JiboMonitor_rootless.deb 2>/dev/null
-          if [ ! -f dist/JiboMonitor_rootless.deb ]; then
-            echo "fallback: 自研打包"
-            python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb
-          fi
-          ls -la dist
-          python3 tools/verify_deb.py dist/JiboMonitor_rootless.deb || echo "verify 未通过"
+          cp packages/*.deb dist/JiboMonitor_rootless.deb 2>/dev/null || python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb
+          python3 tools/verify_deb.py dist/JiboMonitor_rootless.deb
 
       - name: Build roothide
         env:
@@ -119,26 +108,22 @@ jobs:
           make THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-roothide.log 2>&1
           RC=$?
           echo "make RC=$RC"
-          echo "===== ERROR LINES ====="
-          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]|\*\*\*" build-roothide.log | head -40
-          echo "===== TAIL 25 ====="
-          tail -25 build-roothide.log
-          ls -la packages 2>/dev/null
+          echo "===== ERRORS ====="
+          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-roothide.log | head -40
+          echo "===== TAIL ====="
+          tail -20 build-roothide.log
 
       - name: Package roothide
         run: |
           set +e
-          cp packages/*.deb dist/JiboMonitor_roothide.deb 2>/dev/null
-          if [ ! -f dist/JiboMonitor_roothide.deb ]; then
-            echo "fallback: 自研打包"
-            python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb
-          fi
-          ls -la dist
-          python3 tools/verify_deb.py dist/JiboMonitor_roothide.deb || echo "verify 未通过"
+          cp packages/*.deb dist/JiboMonitor_roothide.deb 2>/dev/null || python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb
+          python3 tools/verify_deb.py dist/JiboMonitor_roothide.deb
 
       - name: Checksums
         run: |
+          set +e
           cd dist && shasum -a 256 *.deb | tee SHA256SUMS.txt
+          ls -la
 
       - name: Upload
         if: always()
