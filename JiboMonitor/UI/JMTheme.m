@@ -292,9 +292,15 @@
 
     /* 渐变高光 */
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    NSArray *cols = @[ (id)[[UIColor whiteColor] colorWithAlphaComponent:0.28].CGColor,
-                       (id)[[UIColor whiteColor] colorWithAlphaComponent:0.02].CGColor ];
-    CGGradientRef g = CGGradientCreateWithColors(cs, (CFArrayRef)cols, NULL);
+    CGColorRef c1 = [[UIColor whiteColor] colorWithAlphaComponent:0.28].CGColor;
+    CGColorRef c2 = [[UIColor whiteColor] colorWithAlphaComponent:0.02].CGColor;
+    const CGFloat *comps = NULL;
+    (void)comps;
+    CGColorRef colors[2] = { c1, c2 };
+    CFArrayRef cols = CFArrayCreate(kCFAllocatorDefault, (const void **)colors, 2,
+                                    &kCFTypeArrayCallBacks);
+    CGGradientRef g = CGGradientCreateWithColors(cs, cols, NULL);
+    CFRelease(cols);
     CGContextSaveGState(ctx);
     [p addClip];
     CGContextDrawLinearGradient(ctx, g, CGPointMake(0, 0), CGPointMake(size, size), 0);

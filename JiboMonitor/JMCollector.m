@@ -392,7 +392,7 @@ static NSString *jm_sysctl_str(const char *name) {
     typedef void *(*fn_matching)(const char *);
     typedef int (*fn_getmatching)(mach_port_t, void *, io_iterator_t *);
     typedef io_object_t (*fn_next)(io_iterator_t);
-    typedef int (*fn_props)(io_object_t, void *, void **);
+    typedef int (*fn_props)(io_object_t, CFAllocatorRef, CFMutableDictionaryRef *);
     typedef int (*fn_release)(io_object_t);
 
     void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
@@ -411,50 +411,56 @@ static NSString *jm_sysctl_str(const char *name) {
     if (!dict) return;
     io_iterator_t it = 0;
     if (getmatching(port, dict, &it) != 0 || !it) return;
+
     io_object_t svc = nextObj(it);
     if (svc) {
-        void *pd = NULL;
-        if (props(svc, kCFAllocatorDefault, &pd) == 0 && pd) {
-            CFMutableDictionaryRef d = (CFMutableDictionaryRef)pd;
-            int cyc = 0;
-            CFTypeRef v = CFDictionaryGetValue(d, CFSTR("CycleCount"));
-            if (v) CFNumberGetValue((CFNumberRef)v, kCFNumberIntType, &cyc);
-            b.cycleCount = cyc;
+        CFMutableDictionaryRef d = NULL;
+        if (props(svc, kCFAllocatorDefault, &d) == KERN_SUCCESS && d) {
+            CFNumberRef v = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("CycleCount"));
+            if (v && CFGetTypeID(v) == CFNumberGetTypeID()) {
+                int cyc = 0;
+                CFNumberGetValue(v, kCFNumberIntType, &cyc);
+                b.cycleCount = cyc;
+            }
 
-            CFTypeRef tmp = CFDictionaryGetValue(d, CFSTR("Temperature"));
+            CFNumberRef tmp = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("Temperature"));
             if (tmp && CFGetTypeID(tmp) == CFNumberGetTypeID()) {
                 double dt = 0;
-                if (!CFNumberGetValue((CFNumberRef)tmp, kCFNumberDoubleType, &dt)) {
+                if (!CFNumberGetValue(tmp, kCFNumberDoubleType, &dt)) {
                     int it2 = 0;
-                    CFNumberGetValue((CFNumberRef)tmp, kCFNumberIntType, &it2);
+                    CFNumberGetValue(tmp, kCFNumberIntType, &it2);
                     dt = it2;
                 }
-                /* AppleSmartBattery 温度以 0.1K 存储 */
                 double c = dt / 10.0 - 273.15;
                 if (c < -30 || c > 120) c = dt / 10.0;
                 b.temperatureC = c;
             }
 
             uint64_t dc = 0, mc = 0, cc = 0;
-            CFTypeRef t2 = CFDictionaryGetValue(d, CFSTR("DesignCapacity"));
-            if (t2) CFNumberGetValue((CFNumberRef)t2, kCFNumberSInt64Type, &dc);
-            CFTypeRef t3 = CFDictionaryGetValue(d, CFSTR("AppleRawMaxCapacity"));
-            if (!t3) t3 = CFDictionaryGetValue(d, CFSTR("NominalChargeCapacity"));
-            if (t3) CFNumberGetValue((CFNumberRef)t3, kCFNumberSInt64Type, &mc);
-            CFTypeRef t4 = CFDictionaryGetValue(d, CFSTR("CurrentCapacity"));
-            if (t4) CFNumberGetValue((CFNumberRef)t4, kCFNumberSInt64Type, &cc);
+            CFNumberRef t2 = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("DesignCapacity"));
+            if (t2 && CFGetTypeID(t2) == CFNumberGetTypeID())
+                CFNumberGetValue(t2, kCFNumberSInt64Type, &dc);
+            CFNumberRef t3 = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("AppleRawMaxCapacity"));
+            if (!t3) t3 = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("NominalChargeCapacity"));
+            if (t3 && CFGetTypeID(t3) == CFNumberGetTypeID())
+                CFNumberGetValue(t3, kCFNumberSInt64Type, &mc);
+            CFNumberRef t4 = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("CurrentCapacity"));
+            if (t4 && CFGetTypeID(t4) == CFNumberGetTypeID())
+                CFNumberGetValue(t4, kCFNumberSInt64Type, &cc);
             b.designCapacity = dc; b.maxCapacity = mc; b.currentCapacity = cc;
             if (dc > 0 && mc > 0) b.healthPercent = MIN(100.0, (double)mc / (double)dc * 100.0);
 
             int volt = 0;
-            CFTypeRef t5 = CFDictionaryGetValue(d, CFSTR("Voltage"));
-            if (t5) CFNumberGetValue((CFNumberRef)t5, kCFNumberIntType, &volt);
+            CFNumberRef t5 = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("Voltage"));
+            if (t5 && CFGetTypeID(t5) == CFNumberGetTypeID())
+                CFNumberGetValue(t5, kCFNumberIntType, &volt);
             b.voltageV = volt / 1000.0;
 
             int amp = 0;
-            CFTypeRef t6 = CFDictionaryGetValue(d, CFSTR("InstantAmperage"));
-            if (!t6) t6 = CFDictionaryGetValue(d, CFSTR("Amperage"));
-            if (t6) CFNumberGetValue((CFNumberRef)t6, kCFNumberIntType, &amp);
+            CFNumberRef t6 = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("InstantAmperage"));
+            if (!t6) t6 = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("Amperage"));
+            if (t6 && CFGetTypeID(t6) == CFNumberGetTypeID())
+                CFNumberGetValue(t6, kCFNumberIntType, &amp);
             b.amperageA = (double)amp / 1000.0;
             b.powerW = fabs(b.voltageV * b.amperageA);
 

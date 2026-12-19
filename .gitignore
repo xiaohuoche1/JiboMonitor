@@ -5,3 +5,4 @@ obj/
 dist/
 out/
 build-*.log
+JiboMonitor/AppIcon*.png
