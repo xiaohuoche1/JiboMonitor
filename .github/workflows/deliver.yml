@@ -1,0 +1,46 @@
+name: Deliver DEBs
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: "产生产物那次 run 的 id"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download artifact from source run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.source_run }}
+        run: |
+          set -e
+          mkdir -p _dl
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name JiboMonitor-1.0.2 --dir _dl || \
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[].id'
+          ls -la _dl
+
+      - name: Publish to delivery branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          git config user.email "ci@jibo.local"
+          git config user.name "jibo-ci"
+          git checkout -B delivery
+          mkdir -p packages_deb
+          cp -v _dl/*.deb packages_deb/ 2>/dev/null || true
+          cp -v _dl/SHA256SUMS.txt packages_deb/ 2>/dev/null || true
+          ls -la packages_deb
+          git add packages_deb
+          git commit -q -m "delivery: JiboMonitor 1.0.2 debs" || echo "nothing to commit"
+          git push -q -f origin delivery
+          echo "pushed delivery branch"
