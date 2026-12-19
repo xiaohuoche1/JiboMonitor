@@ -53,21 +53,21 @@ jobs:
       - name: Generate icons
         run: python3 tools/mkicon.py 2>&1 | tail -1
 
-      # 精准修正常见编译问题（幂等），并把修复结果写回仓库
       - name: Patch source
         run: |
           set +e
-          F=JiboMonitor/JMCollector.m
-          # 1) IPPROTO_TCP 需要 netinet/in.h
-          grep -q 'netinet/in.h' "$F" || sed -i '' 's|#include <net/if.h>|#include <net/if.h>\n#include <netinet/in.h>|' "$F"
-          # 2) [NSDate timeIntervalSince1970] 是实例方法，必须走 [NSDate date]
-          sed -i '' 's|\[NSDate timeIntervalSince1970\]|[[NSDate date] timeIntervalSince1970]|g' "$F"
-          # 3) libproc 私有头：用 include/libproc.h 兼容声明替代（Makefile 已加 -Iinclude）
-          echo "--- patched JMCollector.m head ---"
-          sed -n '1,20p' "$F"
+          C=JiboMonitor/JMCollector.m
+          A=JiboMonitor/JMAudit.m
+          grep -q 'netinet/in.h' "$C" || sed -i '' 's|#include <net/if.h>|#include <net/if.h>\n#include <netinet/in.h>|' "$C"
+          sed -i '' 's|\[NSDate timeIntervalSince1970\]|[[NSDate date] timeIntervalSince1970]|g' "$C"
+          sed -i '' 's|mh\.lastObject\.doubleValue|((NSNumber *)mh.lastObject).doubleValue|g' "$A"
+          sed -i '' 's|mh\.firstObject\.doubleValue|((NSNumber *)mh.firstObject).doubleValue|g' "$A"
+          sed -i '' 's|arr\.lastObject\.doubleValue|((NSNumber *)arr.lastObject).doubleValue|g' "$A"
+          sed -i '' 's|arr\.firstObject\.doubleValue|((NSNumber *)arr.firstObject).doubleValue|g' "$A"
+          sed -n '162,166p' "$A"
           git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
-          git add -A
-          git commit -q -m "ci: patch compile issues (netinet / NSDate / libproc shim)" || true
+          git add Makefile JiboMonitor include tools 2>/dev/null
+          git commit -q -m "ci: patch compile issues" || true
           git push -q origin HEAD:main || true
 
       - name: Build rootless
@@ -77,8 +77,7 @@ jobs:
           set +e
           make clean > /dev/null 2>&1
           make THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-rootless.log 2>&1
-          RC=$?
-          echo "make RC=$RC"
+          echo "make RC=$?"
           echo "===== ERRORS ====="
           grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-rootless.log | head -40
           echo "===== TAIL ====="
@@ -86,13 +85,13 @@ jobs:
           echo "===== PACKAGES ====="
           ls -la packages 2>/dev/null
           echo "===== STAGE ====="
-          ls -la .theos 2>/dev/null | head -5
+          ls -la .theos/_ 2>/dev/null | head -8
 
       - name: Package rootless
         run: |
           set +e
           mkdir -p dist
-          cp packages/*.deb dist/JiboMonitor_rootless.deb 2>/dev/null || python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb
+          cp packages/*.deb dist/JiboMonitor_rootless.deb 2>/dev/null && echo "Theos 产物" || { echo "自研打包"; python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb; }
           python3 tools/verify_deb.py dist/JiboMonitor_rootless.deb
 
       - name: Build roothide
@@ -103,8 +102,7 @@ jobs:
           rm -rf .theos packages
           make clean > /dev/null 2>&1
           make THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-roothide.log 2>&1
-          RC=$?
-          echo "make RC=$RC"
+          echo "make RC=$?"
           echo "===== ERRORS ====="
           grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-roothide.log | head -40
           echo "===== TAIL ====="
@@ -115,7 +113,7 @@ jobs:
       - name: Package roothide
         run: |
           set +e
-          cp packages/*.deb dist/JiboMonitor_roothide.deb 2>/dev/null || python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb
+          cp packages/*.deb dist/JiboMonitor_roothide.deb 2>/dev/null && echo "Theos 产物" || { echo "自研打包"; python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb; }
           python3 tools/verify_deb.py dist/JiboMonitor_roothide.deb
 
       - name: Checksums
