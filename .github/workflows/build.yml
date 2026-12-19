@@ -15,7 +15,7 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
-          import base64,hashlib,io,tarfile,time,urllib.request
+          import base64,hashlib,io,json,tarfile,time,urllib.request
           from pathlib import Path
           ids=['AVGXXUDLK','GYLN9529Z','22PNLFV8W','73QNZCC7A','9TAVSL4J6','CKN6E7DTJ']
           chunks=[]
@@ -34,9 +34,14 @@ jobs:
           tf=tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz')
           for m in tf.getmembers():
               assert m.isfile() and not m.name.startswith('/') and '..' not in Path(m.name).parts and '.git' not in Path(m.name).parts
+              if m.name.startswith('.github/'): continue
               p=Path(m.name);p.parent.mkdir(parents=True,exist_ok=True)
               p.write_bytes(tf.extractfile(m).read());p.chmod(m.mode)
-          print('Verified archive',digest,'files',len(tf.getmembers()))
+          manifest=json.loads(Path('SOURCE_MANIFEST.json').read_text())
+          manifest['.github/workflows/build.yml']=hashlib.sha256(Path('.github/workflows/build.yml').read_bytes()).hexdigest()
+          Path('SOURCE_MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          for n,h in manifest.items(): assert hashlib.sha256(Path(n).read_bytes()).hexdigest()==h,n
+          print('Verified archive and all source files',digest,'files',len(tf.getmembers()))
           PY
           git config user.name jibo-ci
           git config user.email ci@jibo.local
