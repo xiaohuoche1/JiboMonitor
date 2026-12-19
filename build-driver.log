@@ -1,0 +1,297 @@
+Xcode 16.4
+Build version 16F6
+18.5
+[32m==>[0m [1mDownloading bottle manifests[0m
+✔︎ Bottle Manifest ldid (2.1.5_2)
+[34m==>[0m [1mWould install 1 formula:[0m
+ldid 2.1.5_2 (74.7KB)
+[34m==>[0m [1mWould install 1 dependency for ldid:[0m
+libplist 2.8.1
+[32m==>[0m [1mFetching downloads for: [32mldid[39m[0m
+✔︎ Bottle Manifest libplist (2.8.1)
+✔︎ Bottle ldid (2.1.5_2)
+✔︎ Bottle libplist (2.8.1)
+[32m==>[0m [1mInstalling ldid dependency: [32mlibplist[39m (2.8.1)[0m
+[34m==>[0m [1mPouring libplist--2.8.1.arm64_sequoia.bottle.tar.gz[0m
+🍺  /opt/homebrew/Cellar/libplist/2.8.1: 33 files, 662.3KB
+[32m==>[0m [1mInstalling [32mldid[39m[0m
+[34m==>[0m [1mPouring ldid--2.1.5_2.arm64_sequoia.bottle.tar.gz[0m
+🍺  /opt/homebrew/Cellar/ldid/2.1.5_2: 6 files, 274.7KB
+[32m==>[0m [1mDownloading bottle manifests[0m
+✔︎ Bottle Manifest dpkg (1.23.12)
+[34m==>[0m [1mWould install 1 formula:[0m
+dpkg 1.23.12 (3.2MB)
+[34m==>[0m [1mWould install 2 dependencies for dpkg:[0m
+gpatch  2.8.1
+libmd   1.3.0
+[32m==>[0m [1mFetching downloads for: [32mdpkg[39m[0m
+✔︎ Bottle Manifest libmd (1.3.0)
+✔︎ Bottle Manifest gpatch (2.8.1)
+✔︎ Bottle gpatch (2.8.1)
+✔︎ Bottle libmd (1.3.0)
+✔︎ Bottle dpkg (1.23.12)
+[32m==>[0m [1mInstalling dependencies for dpkg:[0m [32mgpatch[39m and [32mlibmd[39m[0m
+[32m==>[0m [1mInstalling dpkg dependency: [32mgpatch[39m (2.8.1)[0m
+[34m==>[0m [1mPouring gpatch--2.8.1.arm64_sequoia.bottle.tar.gz[0m
+🍺  /opt/homebrew/Cellar/gpatch/2.8.1: 12 files, 417.8KB
+[32m==>[0m [1mInstalling dpkg dependency: [32mlibmd[39m (1.3.0)[0m
+[34m==>[0m [1mPouring libmd--1.3.0.arm64_sequoia.bottle.tar.gz[0m
+🍺  /opt/homebrew/Cellar/libmd/1.3.0: 138 files, 1.1MB
+[32m==>[0m [1mInstalling [32mdpkg[39m[0m
+[34m==>[0m [1mPouring dpkg--1.23.12.arm64_sequoia.bottle.tar.gz[0m
+🍺  /opt/homebrew/Cellar/dpkg/1.23.12: 646 files, 12.5MB
+[32m==>[0m [1mCaveats[0m
+[34m==>[0m [1mdpkg[0m
+This installation of dpkg is not configured to install software, so
+commands such as `dpkg -i`, `dpkg --configure` will fail.
+Submodule 'vendor/dm.pl' (https://github.com/theos/dm.pl.git) registered for path 'vendor/dm.pl'
+Submodule 'vendor/include' (https://github.com/theos/headers.git) registered for path 'vendor/include'
+Submodule 'vendor/lib' (https://github.com/theos/lib.git) registered for path 'vendor/lib'
+Submodule 'vendor/logos' (https://github.com/theos/logos.git) registered for path 'vendor/logos'
+Submodule 'vendor/templates' (https://github.com/theos/templates.git) registered for path 'vendor/templates'
+Cloning into '/Users/runner/work/_temp/theos/vendor/dm.pl'...
+Cloning into '/Users/runner/work/_temp/theos/vendor/include'...
+Cloning into '/Users/runner/work/_temp/theos/vendor/lib'...
+Cloning into '/Users/runner/work/_temp/theos/vendor/logos'...
+Cloning into '/Users/runner/work/_temp/theos/vendor/templates'...
+Submodule path 'vendor/dm.pl': checked out 'd9a3b72e274226dd2823c0a7c1d6d05099f4f51c'
+Submodule path 'vendor/include': checked out 'f714f5cdd37dd11af2597d3b60c7e9fa1d09faf0'
+Submodule path 'vendor/lib': checked out '6f2af307568e6b8c52181d26314b0cd69ffaf188'
+Submodule path 'vendor/logos': checked out '365a4e7028234e90bc2cbc724e5c87607130d3b3'
+Submodule path 'vendor/templates': checked out '6c3944e281c4726f1383755d0fbb642840312d28'
+Submodule 'vendor/dm.pl' (https://github.com/theos/dm.pl.git) registered for path 'vendor/dm.pl'
+Submodule 'vendor/include' (https://github.com/roothide/headers.git) registered for path 'vendor/include'
+Submodule 'vendor/lib' (https://github.com/roothide/lib.git) registered for path 'vendor/lib'
+Submodule 'vendor/logos' (https://github.com/theos/logos.git) registered for path 'vendor/logos'
+Submodule 'vendor/templates' (https://github.com/theos/templates.git) registered for path 'vendor/templates'
+Cloning into '/Users/runner/work/_temp/theos-rh/vendor/dm.pl'...
+Cloning into '/Users/runner/work/_temp/theos-rh/vendor/include'...
+Cloning into '/Users/runner/work/_temp/theos-rh/vendor/lib'...
+Cloning into '/Users/runner/work/_temp/theos-rh/vendor/logos'...
+Cloning into '/Users/runner/work/_temp/theos-rh/vendor/templates'...
+Submodule path 'vendor/dm.pl': checked out 'd9a3b72e274226dd2823c0a7c1d6d05099f4f51c'
+Submodule path 'vendor/include': checked out '0a808453f7ed4ed509a31718b7f8eae1d0422d63'
+Submodule path 'vendor/lib': checked out '85e9b5b8aff11bbefc59525c64c8f55149926e56'
+Submodule path 'vendor/logos': checked out '365a4e7028234e90bc2cbc724e5c87607130d3b3'
+Submodule path 'vendor/templates': checked out '6c3944e281c4726f1383755d0fbb642840312d28'
+PASS: seven pre-rendered SVG icon sizes and hashes
+=== 1. 助手语法检查 ===
+OK  jmctl/main.c (iOS SDK: /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.5.sdk)
+=== 2. 流量 schema 逻辑 ===
+OK  真实 LiveUsage/Process JOIN
+=== 3. 关键缺陷回归检查 ===
+OK   root CPU 使用独立基线
+OK   已移除死字典 _prevNet
+OK   已移除死字典声明 _prevNet;
+OK   磁盘用累计字节差
+OK   setuid 助手优先直连
+OK   助手用 CF 解析 Info.plist
+OK   已移除 strstr 找 bundle
+OK   IOMasterPort 未被调用(Collector)
+OK   IOMasterPort 未被调用(助手)
+OK   kIOMasterPortDefault 直接用
+OK   流量失效清空
+
+全部通过
+PASS: IOKit properties ABI, output pointer, allocator, zero options and return code
+PASS: app and helper use shared four-argument IOKit ABI wrapper
+........
+----------------------------------------------------------------------
+Ran 8 tests in 0.001s
+
+OK
+inventory walk tests: PASS
+packages/com.jibo.monitor_1.0.5_iphoneos-arm64.deb
+Info.plist: /Users/runner/work/JiboMonitor/JiboMonitor/JiboMonitor/Info.plist 2314 bytes
+data.tar: lzma 956928 bytes
+补入: （已存在，跳过）
+wrote /Users/runner/work/JiboMonitor/JiboMonitor/dist/_s1_rootless.deb 214314 bytes
+in members: ['debian-binary', 'control.tar.gz', 'data.tar.lzma']
+维护脚本: ['postinst']
+wrote /Users/runner/work/JiboMonitor/JiboMonitor/dist/JiboMonitor_rootless.deb 214290 bytes
+---- control ----
+Package: com.jibo.monitor
+Name: 季伯监控
+Version: 1.0.5
+Description: 逐应用 / 逐插件查看发热、内存、存储、耗电、流量与运行状态
+ 概览页给出整机内存、存储、热度、电池与实时负载；
+ 应用页按真实图标列出每个进程的 CPU、内存、流量、存储、发热与耗电指数，
+ 可切换排序维度；插件页列出全部已安装插件及其体积、版本与图标；
+ 系统页给出内存明细、磁盘、电池健康与热压力等级，并支持一键扫描、
+ 异常检测、结束进程与进程保护。
+Maintainer: 季伯
+Author: 季伯
+Section: Applications
+Architecture: iphoneos-arm64
+Depends: firmware (>= 15.0)
+Architecture 自检: Architecture: iphoneos-arm64
+size: 214290 bytes
+members: [('debian-binary', 4), ('control.tar.gz', 1089), ('data.tar.lzma', 213008)]
+control files: ['./control', './postinst']
+---- control ----
+Package: com.jibo.monitor
+Name: 季伯监控
+Version: 1.0.5
+Description: 逐应用 / 逐插件查看发热、内存、存储、耗电、流量与运行状态
+ 概览页给出整机内存、存储、热度、电池与实时负载；
+ 应用页按真实图标列出每个进程的 CPU、内存、流量、存储、发热与耗电指数，
+ 可切换排序维度；插件页列出全部已安装插件及其体积、版本与图标；
+ 系统页给出内存明细、磁盘、电池健康与热压力等级，并支持一键扫描、
+ 异常检测、结束进程与进程保护。
+Maintainer: 季伯
+Author: 季伯
+Section: Applications
+Architecture: iphoneos-arm64
+Depends: firmware (>= 15.0)
+-----------------
+Architecture: iphoneos-arm64
+control 校验通过： ['postinst'] 权限 ['755']
+data entries: 17
+  KEY: var/jb/Applications/JiboMonitor.app/AppIcon60@2x.png
+  KEY: var/jb/Applications/JiboMonitor.app/AppIcon60@3x.png
+  KEY: var/jb/Applications/JiboMonitor.app/Info.plist
+  KEY: var/jb/Applications/JiboMonitor.app/JiboMonitor
+  KEY: var/jb/usr/bin/jibo-jmctl
+OK
+Theos 产物: com.jibo.monitor_1.0.5_iphoneos-arm64.deb
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmphntwgjbs/var/jb/Applications/JiboMonitor.app: replacing existing signature
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmphntwgjbs/var/jb/usr/bin/jibo-jmctl: replacing existing signature
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmphntwgjbs/var/jb/Applications/JiboMonitor.app: valid on disk
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmphntwgjbs/var/jb/Applications/JiboMonitor.app: satisfies its Designated Requirement
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmphntwgjbs/var/jb/usr/bin/jibo-jmctl: valid on disk
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmphntwgjbs/var/jb/usr/bin/jibo-jmctl: satisfies its Designated Requirement
+Final Apple-signed package: dist/JiboMonitor_rootless.deb 321132
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpka0rtgzq/var/jb/Applications/JiboMonitor.app: valid on disk
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpka0rtgzq/var/jb/Applications/JiboMonitor.app: satisfies its Designated Requirement
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpka0rtgzq/var/jb/usr/bin/jibo-jmctl: valid on disk
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpka0rtgzq/var/jb/usr/bin/jibo-jmctl: satisfies its Designated Requirement
+PASS: seven pre-rendered SVG icon sizes and hashes
+{
+  "scheme": "rootless",
+  "architecture": "iphoneos-arm64",
+  "bytes": 321132,
+  "sha256": "0b11ac0985168889661ef6d06b5a52c2ebeddc0cbda15095d1de88be71a34f58",
+  "binaries": {
+    "var/jb/Applications/JiboMonitor.app/JiboMonitor": [
+      [
+        16777228,
+        0
+      ],
+      [
+        16777228,
+        2147483650
+      ]
+    ],
+    "var/jb/usr/bin/jibo-jmctl": [
+      [
+        16777228,
+        0
+      ],
+      [
+        16777228,
+        2147483650
+      ]
+    ]
+  },
+  "postinst_mode": "0755",
+  "icons": "7/7 exact hashes",
+  "device_tested": false,
+  "apple_codesign_strict": true
+}
+packages/com.jibo.monitor_1.0.5_iphoneos-arm64e.deb
+Info.plist: /Users/runner/work/JiboMonitor/JiboMonitor/JiboMonitor/Info.plist 2314 bytes
+data.tar: lzma 955904 bytes
+补入: （已存在，跳过）
+wrote /Users/runner/work/JiboMonitor/JiboMonitor/dist/_s1_roothide.deb 214134 bytes
+in members: ['debian-binary', 'control.tar.gz', 'data.tar.lzma']
+维护脚本: ['postinst']
+wrote /Users/runner/work/JiboMonitor/JiboMonitor/dist/JiboMonitor_roothide.deb 214110 bytes
+---- control ----
+Package: com.jibo.monitor
+Name: 季伯监控
+Version: 1.0.5
+Description: 逐应用 / 逐插件查看发热、内存、存储、耗电、流量与运行状态
+ 概览页给出整机内存、存储、热度、电池与实时负载；
+ 应用页按真实图标列出每个进程的 CPU、内存、流量、存储、发热与耗电指数，
+ 可切换排序维度；插件页列出全部已安装插件及其体积、版本与图标；
+ 系统页给出内存明细、磁盘、电池健康与热压力等级，并支持一键扫描、
+ 异常检测、结束进程与进程保护。
+Maintainer: 季伯
+Author: 季伯
+Section: Applications
+Architecture: iphoneos-arm64e
+Depends: firmware (>= 15.0)
+Architecture 自检: Architecture: iphoneos-arm64e
+size: 214110 bytes
+members: [('debian-binary', 4), ('control.tar.gz', 1090), ('data.tar.lzma', 212828)]
+control files: ['./control', './postinst']
+---- control ----
+Package: com.jibo.monitor
+Name: 季伯监控
+Version: 1.0.5
+Description: 逐应用 / 逐插件查看发热、内存、存储、耗电、流量与运行状态
+ 概览页给出整机内存、存储、热度、电池与实时负载；
+ 应用页按真实图标列出每个进程的 CPU、内存、流量、存储、发热与耗电指数，
+ 可切换排序维度；插件页列出全部已安装插件及其体积、版本与图标；
+ 系统页给出内存明细、磁盘、电池健康与热压力等级，并支持一键扫描、
+ 异常检测、结束进程与进程保护。
+Maintainer: 季伯
+Author: 季伯
+Section: Applications
+Architecture: iphoneos-arm64e
+Depends: firmware (>= 15.0)
+-----------------
+Architecture: iphoneos-arm64e
+control 校验通过： ['postinst'] 权限 ['755']
+data entries: 15
+  KEY: Applications/JiboMonitor.app/AppIcon60@2x.png
+  KEY: Applications/JiboMonitor.app/AppIcon60@3x.png
+  KEY: Applications/JiboMonitor.app/Info.plist
+  KEY: Applications/JiboMonitor.app/JiboMonitor
+  KEY: usr/bin/jibo-jmctl
+OK
+Theos 产物: com.jibo.monitor_1.0.5_iphoneos-arm64e.deb
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpz3qaqazv/Applications/JiboMonitor.app: replacing existing signature
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpz3qaqazv/usr/bin/jibo-jmctl: replacing existing signature
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpz3qaqazv/Applications/JiboMonitor.app: valid on disk
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpz3qaqazv/Applications/JiboMonitor.app: satisfies its Designated Requirement
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpz3qaqazv/usr/bin/jibo-jmctl: valid on disk
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpz3qaqazv/usr/bin/jibo-jmctl: satisfies its Designated Requirement
+Final Apple-signed package: dist/JiboMonitor_roothide.deb 320954
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpu8qzllkd/Applications/JiboMonitor.app: valid on disk
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpu8qzllkd/Applications/JiboMonitor.app: satisfies its Designated Requirement
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpu8qzllkd/usr/bin/jibo-jmctl: valid on disk
+/var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmpu8qzllkd/usr/bin/jibo-jmctl: satisfies its Designated Requirement
+PASS: seven pre-rendered SVG icon sizes and hashes
+{
+  "scheme": "roothide",
+  "architecture": "iphoneos-arm64e",
+  "bytes": 320954,
+  "sha256": "07b4194efffd4d226c2b21473b4737df1d8ecb7feaa54aaa869f4f50ca7cb69a",
+  "binaries": {
+    "Applications/JiboMonitor.app/JiboMonitor": [
+      [
+        16777228,
+        0
+      ],
+      [
+        16777228,
+        2147483650
+      ]
+    ],
+    "usr/bin/jibo-jmctl": [
+      [
+        16777228,
+        0
+      ],
+      [
+        16777228,
+        2147483650
+      ]
+    ]
+  },
+  "postinst_mode": "0755",
+  "icons": "7/7 exact hashes",
+  "device_tested": false,
+  "apple_codesign_strict": true
+}

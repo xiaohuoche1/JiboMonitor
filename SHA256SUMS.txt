@@ -1,0 +1,3 @@
+07b4194efffd4d226c2b21473b4737df1d8ecb7feaa54aaa869f4f50ca7cb69a  JiboMonitor_roothide.deb
+0b11ac0985168889661ef6d06b5a52c2ebeddc0cbda15095d1de88be71a34f58  JiboMonitor_rootless.deb
+17de928ecb84958fe541f7ce0c7c6680daaf3b778d1858599f11cb496a78f333  JiboMonitor-1.0.5-ui-freeze-fix-source.tar.gz

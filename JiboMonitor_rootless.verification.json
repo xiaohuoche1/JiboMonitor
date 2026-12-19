@@ -1,0 +1,32 @@
+{
+  "scheme": "rootless",
+  "architecture": "iphoneos-arm64",
+  "bytes": 321132,
+  "sha256": "0b11ac0985168889661ef6d06b5a52c2ebeddc0cbda15095d1de88be71a34f58",
+  "binaries": {
+    "var/jb/Applications/JiboMonitor.app/JiboMonitor": [
+      [
+        16777228,
+        0
+      ],
+      [
+        16777228,
+        2147483650
+      ]
+    ],
+    "var/jb/usr/bin/jibo-jmctl": [
+      [
+        16777228,
+        0
+      ],
+      [
+        16777228,
+        2147483650
+      ]
+    ]
+  },
+  "postinst_mode": "0755",
+  "icons": "7/7 exact hashes",
+  "device_tested": false,
+  "apple_codesign_strict": true
+}
