@@ -1,12 +1,13 @@
 #import <Foundation/Foundation.h>
 #import "JMModel.h"
+#import "JMAudit.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-/* 全局路径解析：rootful / rootless / roothide 自适应 */
+#pragma mark - 越狱路径
 @interface JMPaths : NSObject
-+ (NSString *)jbRoot;                 // "" 或 "/var/jb" 或 "/private/preboot/xxx/jb-xxx"
-+ (NSString *)path:(NSString *)rel;   // 相对越狱根
++ (NSString *)jbRoot;
++ (NSString *)path:(NSString *)rel;
 + (NSString *)dpkgStatusPath;
 + (NSString *)dpkgInfoDir;
 + (NSArray<NSString *> *)tweakSearchDirs;
@@ -26,8 +27,8 @@ typedef NS_ENUM(NSInteger, JMSortKey) {
 
 + (instancetype)shared;
 
-- (void)refreshAll;      // 全量刷新（较慢，1–3s）
-- (void)refreshFast;     // 只刷 CPU/内存/网络（约 0.3s，用于定时轮询）
+- (void)refreshAll;
+- (void)refreshFast;
 - (BOOL)isJailbroken;
 
 - (NSArray<JMAppInfo *> *)appsSortedBy:(JMSortKey)key ascending:(BOOL)asc;
