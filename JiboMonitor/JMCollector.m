@@ -99,11 +99,13 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
 
 /* ---------- 采集器 ---------- */
 @interface JMCollector () {
-    NSMutableDictionary<NSNumber *, NSNumber *> *_prevCpu;   // pid -> cpuTimeNs
-    NSMutableDictionary<NSNumber *, NSNumber *> *_prevNet;   // ifindex -> bytes
+    NSMutableDictionary<NSNumber *, NSNumber *> *_prevCpu;   // pid -> cpuTimeNs（App 自身采样基线）
+    NSMutableDictionary<NSNumber *, NSNumber *> *_prevCpuRoot; // pid -> cpuTimeNs（root 快照基线，独立）
     NSTimeInterval _prevSampleTime;
-    uint64_t _prevDiskRead, _prevDiskWrite;
-    NSTimeInterval _prevDiskTime;
+    uint64_t _prevDiskReadCum, _prevDiskWriteCum;   // 累计字节（IOKit）
+    NSTimeInterval _prevDiskIoTime;
+    NSDictionary<NSString *, NSDictionary *> *_netByBundle;  // bundleId -> 流量
+    NSTimeInterval _netUsageStamp;
     JMSystemInfo *_sys;
     NSArray<JMAppInfo *> *_apps;
     NSArray<JMTweakInfo *> *_tweaks;
@@ -116,7 +118,11 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
 - (void)collectBattery;
 - (void)collectMemory;
 - (void)collectDisk;
+- (void)collectDiskIOViaHelper:(JMDiskInfo *)d;
 - (void)collectNetwork;
+- (void)collectNetUsage;
+- (void)invalidateNetUsage;
+- (void)applyNetUsageToApps;
 @end
 
 @implementation JMCollector
@@ -132,7 +138,8 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
 - (instancetype)init {
     if ((self = [super init])) {
         _prevCpu = [NSMutableDictionary new];
-        _prevNet = [NSMutableDictionary new];
+        _prevCpuRoot = [NSMutableDictionary new];
+        _netByBundle = @{};
         _inventory = [JMInventory new];
         int n = 0; size_t sz = sizeof(n);
         sysctlbyname("hw.ncpu", &n, &sz, NULL, 0);
@@ -248,8 +255,10 @@ static NSString *jm_sysctl_str(const char *name) {
         struct passwd *pw = getpwuid(p->kp_eproc.e_ucred.cr_uid);
         info.owner = pw ? [NSString stringWithUTF8String:pw->pw_name] : @"root";
 
-        /* 前后台：内核状态下处于 SRUN 即视为活跃 */
-        info.isForeground = (p->kp_proc.p_stat == SRUN);
+        /* 前后台判定：p_stat 只表示运行态，不能当"前台"用。
+       iOS 上真正的前台进程只有一个（FrontBoard 持有），App 无 SpringBoard 端口时
+       退化为「所属超级 App 且正在运行」，并在 UI 层显示为"活跃"。 */
+        info.isForeground = NO;
 
         /* 合并网络 */
         JMProcInfo *n = netmap[@(pid)];
@@ -261,6 +270,16 @@ static NSString *jm_sysctl_str(const char *name) {
     }
     free(kp);
     _prevCpu = newCpu;
+    /* 同步裁剪 root 基线：只保留仍然存活的 pid，避免长期运行后字典无限膨胀
+       （进程退出后条目永不回收 == 内存缓慢泄漏，1.0.3 初稿遗漏） */
+    if (_prevCpuRoot.count > 0) {
+        NSMutableDictionary *trimmed = [NSMutableDictionary dictionaryWithCapacity:newCpu.count];
+        for (NSNumber *pid in newCpu) {
+            NSNumber *v = _prevCpuRoot[pid];
+            if (v) trimmed[pid] = v;
+        }
+        _prevCpuRoot = trimmed;
+    }
 
     /* 发热 / 耗电指数：由真实 CPU 时间与真实能耗归一 */
     double maxE = 0, maxCPU = 0;
@@ -299,10 +318,13 @@ static NSString *jm_sysctl_str(const char *name) {
     JMNetInfo *net = _sys.net;
     net.wifiIn = wIn; net.wifiOut = wOut; net.wwanIn = cIn; net.wwanOut = cOut;
     if (dt > 0.05) {
-        net.wifiRxBps = (uint64_t)((wIn - _prevNetTotalWifiIn) / dt);
-        net.wifiTxBps = (uint64_t)((wOut - _prevNetTotalWifiOut) / dt);
-        net.wwanRxBps = (uint64_t)((cIn - _prevNetTotalWwanIn) / dt);
-        net.wwanTxBps = (uint64_t)((cOut - _prevNetTotalWwanOut) / dt);
+        /* 网卡计数重置时防止无符号下溢 */
+        net.wifiRxBps = (wIn >= _prevNetTotalWifiIn) ? (uint64_t)((wIn - _prevNetTotalWifiIn) / dt) : 0;
+        net.wifiTxBps = (wOut >= _prevNetTotalWifiOut) ? (uint64_t)((wOut - _prevNetTotalWifiOut) / dt) : 0;
+        net.wwanRxBps = (cIn >= _prevNetTotalWwanIn) ? (uint64_t)((cIn - _prevNetTotalWwanIn) / dt) : 0;
+        net.wwanTxBps = (cOut >= _prevNetTotalWwanOut) ? (uint64_t)((cOut - _prevNetTotalWwanOut) / dt) : 0;
+    } else {
+        net.wifiRxBps = net.wifiTxBps = net.wwanRxBps = net.wwanTxBps = 0;
     }
     _prevNetTotalWifiIn = wIn; _prevNetTotalWifiOut = wOut;
     _prevNetTotalWwanIn = cIn; _prevNetTotalWwanOut = cOut;
@@ -355,16 +377,29 @@ static NSString *jm_sysctl_str(const char *name) {
         d.free = [a[NSFileSystemFreeSize] unsignedLongLongValue];
         d.used = d.total > d.free ? d.total - d.free : 0;
     }
-    /* 磁盘吞吐：root 下能读内核块设备计数，读不到就保持 0 */
+    /* 磁盘吞吐：经 setuid 助手读 IOKit 累计字节，两次采样差除时间 */
+    [self collectDiskIOViaHelper:d];
+}
+
+- (void)collectDiskIOViaHelper:(JMDiskInfo *)d {
+    d.readBps = 0;
+    d.writeBps = 0;
+    if (![JMRootBridge available]) return;
+    NSDictionary *r = [JMRootBridge runJSON:@[ @"diskio" ] timeout:2.0];
+    if (![r[@"ok"] boolValue]) return;
+    uint64_t rd = [r[@"read"] unsignedLongLongValue];
+    uint64_t wr = [r[@"write"] unsignedLongLongValue];
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    if (_prevDiskTime > 0) {
-        double dt = now - _prevDiskTime;
-        if (dt > 0.05) {
-            d.readBps = (uint64_t)(_prevDiskRead / dt);
-            d.writeBps = (uint64_t)(_prevDiskWrite / dt);
+    if (_prevDiskIoTime > 0 && rd >= _prevDiskReadCum && wr >= _prevDiskWriteCum) {
+        double dt = now - _prevDiskIoTime;
+        if (dt > 0.2) {
+            d.readBps = (uint64_t)((double)(rd - _prevDiskReadCum) / dt);
+            d.writeBps = (uint64_t)((double)(wr - _prevDiskWriteCum) / dt);
         }
     }
-    _prevDiskTime = now;
+    _prevDiskReadCum = rd;
+    _prevDiskWriteCum = wr;
+    _prevDiskIoTime = now;
 }
 
 - (void)collectBattery {
@@ -388,8 +423,6 @@ static NSString *jm_sysctl_str(const char *name) {
 - (void)readBatteryFromIOKit:(JMBatteryInfo *)b {
     typedef unsigned int io_object_t;
     typedef unsigned int io_iterator_t;
-    typedef unsigned int mach_port_t;
-    typedef mach_port_t (*fn_master)(mach_port_t *);
     typedef void *(*fn_matching)(const char *);
     typedef int (*fn_getmatching)(mach_port_t, void *, io_iterator_t *);
     typedef io_object_t (*fn_next)(io_iterator_t);
@@ -398,16 +431,19 @@ static NSString *jm_sysctl_str(const char *name) {
 
     void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
     if (!iokit) return;
-    fn_master master = (fn_master)dlsym(iokit, "IOMasterPort");
     fn_matching matching = (fn_matching)dlsym(iokit, "IOServiceMatching");
     fn_getmatching getmatching = (fn_getmatching)dlsym(iokit, "IOServiceGetMatchingServices");
     fn_next nextObj = (fn_next)dlsym(iokit, "IOIteratorNext");
     fn_props props = (fn_props)dlsym(iokit, "IORegistryEntryCreateCFProperties");
     fn_release release = (fn_release)dlsym(iokit, "IOObjectRelease");
-    if (!master || !matching || !getmatching || !nextObj || !props || !release) return;
+    if (!matching || !getmatching || !nextObj || !props || !release) return;
 
+    /* 绝不调用 IOMasterPort！
+       它的真实原型是 mach_port_t IOMasterPort(mach_port_t bootstrapPort, mach_port_t *masterPort)
+       ——两个参数。1.0.3 初版按一参数调用，把 &port 当成 bootstrapPort，
+       第二个参数是栈垃圾 → 野指针写入 → SIGSEGV（崩溃日志 far=0x1F08000C、栈顶 host_get_io_main→IOMasterPort）。
+       正确做法：iOS 12+ 直接用 kIOMasterPortDefault，其值就是 0。 */
     mach_port_t port = 0;
-    master(&port);
     void *dict = matching("AppleSmartBattery");
     if (!dict) return;
     io_iterator_t it = 0;
@@ -557,15 +593,18 @@ static NSString *jm_sysctl_str(const char *name) {
             if (rss > 0) p.memResident = rss;
             uint64_t cpuNs = [d[@"cpuNs"] unsignedLongLongValue];
             if (cpuNs > 0 && dt > 0.05) {
-                NSNumber *prev = _prevCpu[@(p.pid)];
+                /* 用独立的 root 基线，避免被本轮 collectProcesses 刚写进 _prevCpu 的同值覆盖 */
+                NSNumber *prev = _prevCpuRoot[@(p.pid)];
                 if (prev) {
-                    double dcpu = (double)(cpuNs - (uint64_t)prev.unsignedLongLongValue) / 1e9;
-                    if (dcpu >= 0) {
+                    uint64_t pv = prev.unsignedLongLongValue;
+                    if (cpuNs >= pv) {
+                        double dcpu = (double)(cpuNs - pv) / 1e9;
                         p.cpuPercent = (dcpu / dt) * 100.0;
                         p.cpuPercentNorm = p.cpuPercent / (double)_ncpu;
                     }
                 }
                 p.cpuTimeNs = cpuNs;
+                _prevCpuRoot[@(p.pid)] = @(cpuNs);
             }
         }
         [merged addObject:p];
@@ -593,6 +632,68 @@ static NSString *jm_sysctl_str(const char *name) {
     }
 }
 
+#pragma mark - 逐应用流量（DataUsage.sqlite）
+- (void)collectNetUsage {
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (_netUsageStamp > 0 && now - _netUsageStamp < 20) return;
+    if (![JMRootBridge available]) {
+        /* 没有助手：明确标记为"未知"，不能让上一次的数字继续冒充当前值 */
+        [self invalidateNetUsage];
+        return;
+    }
+    NSDictionary *r = [JMRootBridge runJSON:@[ @"netusage" ] timeout:4.0];
+    if (![r[@"ok"] boolValue]) {
+        [self invalidateNetUsage];
+        return;
+    }
+    NSDictionary *apps = r[@"apps"];
+    if (![apps isKindOfClass:[NSDictionary class]]) {
+        [self invalidateNetUsage];
+        return;
+    }
+    _netByBundle = apps;
+    _netUsageStamp = now;
+}
+
+/* 数据源失效时清空，避免过期数字被当成实时值 */
+- (void)invalidateNetUsage {
+    _netByBundle = @{};
+    _netUsageStamp = [NSDate timeIntervalSinceReferenceDate];
+    for (JMAppInfo *a in _apps) {
+        a.netKnown = NO;
+        a.netWifiIn = a.netWifiOut = a.netWwanIn = a.netWwanOut = 0;
+        if (a.proc) {
+            a.proc.netWifiIn = a.proc.netWifiOut = a.proc.netWwanIn = a.proc.netWwanOut = 0;
+        }
+    }
+}
+
+- (void)applyNetUsageToApps {
+    for (JMAppInfo *a in _apps) {
+        NSDictionary *d = _netByBundle[a.bundleId];
+        if (!d) {
+            /* 本轮没有该应用的数据 → 标记未知并清零，避免用旧数字参与排序 */
+            a.netKnown = NO;
+            a.netWifiIn = a.netWifiOut = a.netWwanIn = a.netWwanOut = 0;
+            if (a.proc) {
+                a.proc.netWifiIn = a.proc.netWifiOut = a.proc.netWwanIn = a.proc.netWwanOut = 0;
+            }
+            continue;
+        }
+        a.netKnown = YES;
+        a.netWifiIn = [d[@"wifiIn"] unsignedLongLongValue];
+        a.netWifiOut = [d[@"wifiOut"] unsignedLongLongValue];
+        a.netWwanIn = [d[@"wwanIn"] unsignedLongLongValue];
+        a.netWwanOut = [d[@"wwanOut"] unsignedLongLongValue];
+        if (a.proc) {
+            a.proc.netWifiIn = a.netWifiIn;
+            a.proc.netWifiOut = a.netWifiOut;
+            a.proc.netWwanIn = a.netWwanIn;
+            a.proc.netWwanOut = a.netWwanOut;
+        }
+    }
+}
+
 #pragma mark - 刷新
 - (void)collectCounts {
     _sys.procCount = _procs.count;
@@ -605,7 +706,8 @@ static NSString *jm_sysctl_str(const char *name) {
     [self collectMemory];
     [self collectDisk];
     _procs = [self collectProcessesWithNetmap:nil];
-    /* 回填应用运行态 */
+    [self mergeRootSnapshot];
+    /* mergeRootSnapshot 内会重建 _procs，必须在它之后重新绑定，否则 a.proc 指向已废弃对象 */
     NSMutableDictionary<NSNumber *, JMProcInfo *> *byPid = [NSMutableDictionary new];
     for (JMProcInfo *p in _procs) byPid[@(p.pid)] = p;
     for (JMAppInfo *a in _apps) {
@@ -614,15 +716,16 @@ static NSString *jm_sysctl_str(const char *name) {
         else {
             /* 按可执行文件名匹配 */
             NSString *exe = a.bundlePath.lastPathComponent.stringByDeletingPathExtension;
+            a.proc = nil; a.pid = 0; a.isRunning = NO;
             for (JMProcInfo *q in _procs) {
                 if (q.isApp && [q.path containsString:[NSString stringWithFormat:@"/%@.app/", exe]]) {
                     a.proc = q; a.pid = q.pid; a.isRunning = YES; break;
                 }
             }
-            if (!a.proc) { a.isRunning = NO; a.pid = 0; }
         }
     }
-    [self mergeRootSnapshot];
+    [self collectNetUsage];      /* 内部 20s 节流，快速刷新也会真正触发 */
+    [self applyNetUsageToApps];
     [self collectSystemIdentity];
     _sys.thermalLevel = [self thermalLevel];
     [self collectCounts];
@@ -639,6 +742,8 @@ static NSString *jm_sysctl_str(const char *name) {
     _procs = [self collectProcessesWithNetmap:nil];
     _apps = [self.inventory loadAppsWithProcs:_procs];
     [self mergeRootSnapshot];
+    [self collectNetUsage];
+    [self applyNetUsageToApps];
     _tweaks = [self.inventory loadTweaks];
     _sys.thermalLevel = [self thermalLevel];
     _sys.crashCount = [self.inventory crashCount];

@@ -58,7 +58,9 @@ check "磁盘用累计字节差" "_prevDiskReadCum" "JiboMonitor/JMCollector.m" 
 check "setuid 助手优先直连" "denied = YES" "JiboMonitor/JMAudit.m" "present"
 check "助手用 CF 解析 Info.plist" "plist_bundle_id" "jmctl/main.c" "present"
 check "已移除 strstr 找 bundle" "strstr(buf, bundle)" "jmctl/main.c" "absent"
-check "IOMasterPort 容错" "if (master) master(&port)" "JiboMonitor/JMCollector.m" "present"
+check "IOMasterPort 未被调用(Collector)" "dlsym(iokit, \"IOMasterPort\")" "JiboMonitor/JMCollector.m" "absent"
+check "IOMasterPort 未被调用(助手)" "dlsym(iokit, \"IOMasterPort\")" "jmctl/main.c" "absent"
+check "kIOMasterPortDefault 直接用" "mach_port_t port = 0;" "JiboMonitor/JMCollector.m" "present"
 check "流量失效清空" "invalidateNetUsage" "JiboMonitor/JMCollector.m" "present"
 
 echo
