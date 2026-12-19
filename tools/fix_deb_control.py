@@ -49,13 +49,35 @@ def build_control(arch=None):
         ti.uid = ti.gid = 0
         ti.uname = ti.gname = "root"
         t.addfile(ti, io.BytesIO(raw))
-    return buf.getvalue(), text
+
+        # 维护脚本（postinst/preinst/prerm/postrm）必须一起进 control.tar，
+        # 否则 setuid 权限、uicache 等安装后动作都不会执行。
+        # 权限必须是 0755：dpkg 要求 0555–0775，0644 会让 internal-package 直接报错。
+        debian_dir = os.path.join(ROOT, "layout", "DEBIAN")
+        scripts = []
+        if os.path.isdir(debian_dir):
+            for fn in sorted(os.listdir(debian_dir)):
+                if fn in ("preinst", "postinst", "prerm", "postrm", "extrainst_"):
+                    p = os.path.join(debian_dir, fn)
+                    if not os.path.isfile(p):
+                        continue
+                    sraw = open(p, "rb").read()
+                    sti = tarfile.TarInfo("./" + fn)
+                    sti.size = len(sraw)
+                    sti.mode = 0o755
+                    sti.mtime = int(time.time())
+                    sti.uid = sti.gid = 0
+                    sti.uname = sti.gname = "root"
+                    t.addfile(sti, io.BytesIO(sraw))
+                    scripts.append(fn)
+    return buf.getvalue(), text, scripts
 
 
 def main(inp, outp, arch=None):
     members = read_ar(inp)
     print("in members:", [m[0] for m in members])
-    control, text = build_control(arch)
+    control, text, scripts = build_control(arch)
+    print("维护脚本:", scripts if scripts else "（无）")
     # 去掉原 control.tar 和重复的 debian-binary，只重建一次
     keep = [[n, b] for n, b in members
             if not n.startswith("control.tar") and not n.startswith("debian-binary")]
