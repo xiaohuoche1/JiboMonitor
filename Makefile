@@ -1,9 +1,9 @@
 TARGET ?= iphone:clang:16.4:15.0
 ARCHS := arm64 arm64e
 
-# macOS 上没有 dpkg-deb 时用 Theos 自带的 dm.pl 打 deb
-THEOS_PACKAGE_USE_DM := 1
-PACKAGE_FORMAT := gz
+# PACKAGE_FORMAT 是"包类型"（deb/rpm/ipa），压缩用 THEOS_PACKAGE_COMPRESSION_FORMAT
+PACKAGE_FORMAT := deb
+THEOS_PACKAGE_COMPRESSION_FORMAT := gzip
 
 include $(THEOS)/makefiles/common.mk
 
