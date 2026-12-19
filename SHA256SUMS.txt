@@ -1,0 +1,1 @@
+f5382d5952b8dbae918c45300c08577711c7a842c12fc6e605232fa6fd28b36f  JiboMonitor-1.0.5-ui-freeze-fix-source.tar.gz
