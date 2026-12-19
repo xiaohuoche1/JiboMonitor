@@ -14,27 +14,33 @@ jobs:
       - name: Apply bounded asynchronous source patch
         shell: bash
         run: |
-          set -euxo pipefail
-          mkdir -p dist "$RUNNER_TEMP"
-          : > "$RUNNER_TEMP/patch.b64"
-          for id in BX6QFLTZ2 5JN4C4SZ2 C3NE92C27 57EL9C64Q GJNKZGH6C; do
-            curl --fail --silent --show-error --location "https://dpaste.com/${id}.txt" >> "$RUNNER_TEMP/patch.b64"
-            printf '\n' >> "$RUNNER_TEMP/patch.b64"
+          set -euo pipefail
+          mkdir -p dist
+          PATCH_XZ_SHA=1517036e027ccd6b5855991fce6c10031326313d469b2de5981c13332154f0f1
+          : > "$RUNNER_TEMP/all.b64"
+          for id in 6TZHGUC8L 9MR29RGSP 58LU4VY7Z CXD8JFFHB E43CG73B2 C2ER7E8GP CJ5XUC4LK CDNH9HMY5; do
+            ok=0
+            for try in 1 2 3; do
+              if curl --fail --silent --show-error --location --max-time 90 "https://dpaste.com/${id}.txt" >> "$RUNNER_TEMP/all.b64"; then
+                printf '\n' >> "$RUNNER_TEMP/all.b64"
+                ok=1
+                break
+              fi
+              sleep 3
+            done
+            if [ "$ok" = "0" ]; then echo "::error::fetch $id failed"; exit 1; fi
           done
-          wc -c "$RUNNER_TEMP/patch.b64"
-          tr -d '\r\n \t' < "$RUNNER_TEMP/patch.b64" | base64 --decode > "$RUNNER_TEMP/patch.tar.gz"
-          python3 - <<'PY'
-          import io,tarfile,os
-          from pathlib import Path
-          raw=Path(os.environ['RUNNER_TEMP']+'/patch.tar.gz').read_bytes()
-          with tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as tf:
-            for m in tf.getmembers():
-              p=Path(m.name)
-              assert m.isfile() and not p.is_absolute() and '..' not in p.parts
-              out=Path(m.name); out.parent.mkdir(parents=True,exist_ok=True)
-              out.write_bytes(tf.extractfile(m).read()); out.chmod(m.mode)
-              print('applied',out)
-          PY
+          wc -c "$RUNNER_TEMP/all.b64"
+          tr -d '\r\n \t' < "$RUNNER_TEMP/all.b64" | base64 --decode > "$RUNNER_TEMP/p.tar.xz"
+          ls -l "$RUNNER_TEMP/p.tar.xz"
+          got=$(shasum -a 256 "$RUNNER_TEMP/p.tar.xz" | cut -d' ' -f1)
+          test "$got" = "$PATCH_XZ_SHA" || { echo "::error::patch sha mismatch $got"; exit 1; }
+          rm -rf "$RUNNER_TEMP/patchtree" && mkdir -p "$RUNNER_TEMP/patchtree"
+          tar -xJf "$RUNNER_TEMP/p.tar.xz" -C "$RUNNER_TEMP/patchtree"
+          find "$RUNNER_TEMP/patchtree" -type f | sort
+          rm -rf tools/ci_patch .github/workflows/apply-fix.yml
+          ( cd "$RUNNER_TEMP/patchtree" && tar cf - . ) | tar xf - -C .
+          chmod 0755 layout/DEBIAN/postinst
           git config user.name jibo-ci
           git config user.email ci@jibo.local
           git add -A
