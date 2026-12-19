@@ -1,0 +1,25 @@
+[0;36m==> [1;39mCleaning…[m
+[0;36m==> [1;36mNotice:[m Build may be slow as Theos isn’t using all available CPU cores on this computer. Consider upgrading GNU Make: https://theos.dev/docs/parallel-building
+[1;31m> [1;3;39mMaking all for application JiboMonitor…[m
+[0;35m==> [1;39mCopying resource files into the application wrapper…[m
+[0;32m==> [1;39mCompiling JiboMonitor/main.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/JMModel.m (arm64)…[m
+[0;32m==> [1;39mCompiling JiboMonitor/JMCollector.m (arm64)…[m
+[1mJiboMonitor/JMCollector.m:818:82: [0m[0;1;31merror: [0m[1mproperty 'addObject' not found on object of type 'NSMutableArray<JMCollectorRefreshCompletion> *'; did you mean 'lastObject'?[0m
+  818 |         if (completion) (full ? self->_fullCompletions : self->_fastCompletions).addObject([completion copy]);[0m
+      | [0;1;32m                                                                                 ^~~~~~~~~
+[0m      | [0;32m                                                                                 lastObject
+[0m[1m/Users/runner/work/_temp/theos/sdks/iPhoneOS18.5.sdk/System/Library/Frameworks/Foundation.framework/Headers/NSArray.h:44:54: [0m[0;1;36mnote: [0m'lastObject' declared here[0m
+   44 | @property (nullable, nonatomic, readonly) ObjectType lastObject;[0m
+      | [0;1;32m                                                     ^
+[0m[1mJiboMonitor/JMCollector.m:890:11: [0m[0;1;31merror: [0m[1mno visible @interface for 'JMCollector' declares the selector 'collectCounts'[0m
+  890 |     [self collectCounts]; _lastRefresh=[NSDate timeIntervalSinceReferenceDate]; _prevSampleTime=_lastRefresh;[0m
+      | [0;1;32m     ~~~~ ^~~~~~~~~~~~~
+[0m[1mJiboMonitor/JMCollector.m:897:95: [0m[0;1;31merror: [0m[1mno visible @interface for 'JMCollector' declares the selector 'collectCounts'[0m
+  897 |     _sys.thermalLevel=[self thermalLevel]; _sys.crashCount=[self.inventory crashCount]; [self collectCounts];[0m
+      | [0;1;32m                                                                                         ~~~~ ^~~~~~~~~~~~~
+[0m3 errors generated.
+make[3]: *** [/Users/runner/work/JiboMonitor/JiboMonitor/.theos/obj/arm64/JiboMonitor/JMCollector.m.c0d46c46.o] Error 1
+make[2]: *** [/Users/runner/work/JiboMonitor/JiboMonitor/.theos/obj/arm64/JiboMonitor.app/JiboMonitor] Error 2
+make[1]: *** [internal-application-all_] Error 2
+make: *** [JiboMonitor.all.application.variables] Error 2
