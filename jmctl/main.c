@@ -318,8 +318,8 @@ static int cmd_protect_start(void) {
         int devnull = open("/dev/null", O_RDWR);
         if (devnull >= 0) { dup2(devnull, 0); dup2(devnull, 1); dup2(devnull, 2); }
         if (g_self[0]) execl(g_self, "jmctl", "protect-daemon", (char *)NULL);
-        execl("/var/jb/usr/bin/jmctl", "jmctl", "protect-daemon", (char *)NULL);
-        execl("/usr/bin/jmctl", "jmctl", "protect-daemon", (char *)NULL);
+        execl("/var/jb/usr/bin/jibo-jmctl", "jmctl", "protect-daemon", (char *)NULL);
+        execl("/usr/bin/jibo-jmctl", "jmctl", "protect-daemon", (char *)NULL);
         _exit(127);
     }
     usleep(400000);

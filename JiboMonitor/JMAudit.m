@@ -462,8 +462,8 @@ extern char **environ;
 @implementation JMRootBridge
 + (NSString *)helperPath {
     NSArray *cands = @[
-        @"/var/jb/usr/bin/jmctl",
-        @"/usr/bin/jmctl",
+        @"/var/jb/usr/bin/jibo-jmctl",
+        @"/usr/bin/jibo-jmctl",
         @"/var/jb/usr/local/bin/jmctl",
         @"/usr/local/bin/jmctl",
         @"/var/jb/Applications/JiboMonitor.app/jmctl",
