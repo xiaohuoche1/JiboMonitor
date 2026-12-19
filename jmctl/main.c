@@ -8,12 +8,14 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/proc.h>
-#include <libproc.h>
+#include "libproc.h"
 #include <dirent.h>
 #include <errno.h>
 #include <time.h>
 #include <fcntl.h>
 #include <pwd.h>
+#include <spawn.h>
+extern char **environ;
 
 /* ---------------- 简单 JSON 输出 ---------------- */
 static void json_escape(const char *in, char *out, size_t n) {
@@ -244,13 +246,24 @@ static int read_list(char ids[][256], int max) {
 }
 
 static void launch_bundle(const char *bundle) {
-    /* 优先用 open，其次 uicache 触发的 lsopen */
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd),
-             "/var/jb/usr/bin/open -b '%s' >/dev/null 2>&1 || "
-             "/usr/bin/open -b '%s' >/dev/null 2>&1 || "
-             "/usr/bin/uiopen -b '%s' >/dev/null 2>&1", bundle, bundle, bundle);
-    system(cmd);
+    static const char *cands[] = { "/var/jb/usr/bin/open", "/usr/bin/open",
+                                   "/var/jb/usr/bin/uiopen", "/usr/bin/uiopen", NULL };
+    for (int i = 0; cands[i]; i++) {
+        if (access(cands[i], X_OK) != 0) continue;
+        pid_t pid = 0;
+        char *argv[4];
+        argv[0] = (char *)"open";
+        argv[1] = (char *)"-b";
+        argv[2] = (char *)bundle;
+        argv[3] = NULL;
+        posix_spawn_file_actions_t fa;
+        posix_spawn_file_actions_init(&fa);
+        posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        int rc = posix_spawn(&pid, cands[i], &fa, NULL, argv, environ);
+        posix_spawn_file_actions_destroy(&fa);
+        if (rc == 0) return;
+    }
 }
 
 static char g_self[PATH_MAX];
