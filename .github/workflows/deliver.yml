@@ -6,6 +6,10 @@ on:
       source_run:
         description: "产生产物那次 run 的 id"
         required: true
+      target_branch:
+        description: "回传分支名"
+        required: false
+        default: "delivery-103"
 
 permissions:
   contents: write
@@ -16,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Fetch artifact zip via API
         env:
@@ -31,16 +37,20 @@ jobs:
           curl -sL -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$AID/zip" -o _dl/art.zip
           ls -l _dl/art.zip
+          file _dl/art.zip
           python3 tools/extract_artifact.py _dl/art.zip
 
-      - name: Publish to delivery branch
+      - name: Publish to branch
+        env:
+          TARGET: ${{ inputs.target_branch }}
         run: |
           set +e
           git config user.email "ci@jibo.local"
           git config user.name "jibo-ci"
-          git checkout -B delivery
-          ls -la packages_deb
+          git checkout -B "$TARGET"
+          ls -la packages_deb || true
+          shasum -a 256 packages_deb/*.deb 2>/dev/null || sha256sum packages_deb/*.deb 2>/dev/null
           git add -f packages_deb
-          git commit -q -m "delivery: JiboMonitor 1.0.2 debs" || echo "nothing to commit"
-          git push -q -f origin delivery
-          echo "pushed"
+          git commit -q -m "delivery: JiboMonitor 1.0.3 debs" || echo "nothing to commit"
+          git push -q -f origin "$TARGET"
+          echo "pushed $TARGET"
