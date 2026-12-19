@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""把 Theos 产出的 .deb 收进 dist/，并用 layout/DEBIAN/control 重写控制信息。"""
+"""把 Theos 产出的 .deb 收进 dist/：补 Info.plist → 重写 control/postinst → 结构校验。"""
 import glob
 import os
+import shutil
 import subprocess
 import sys
 
@@ -10,7 +11,6 @@ scheme = sys.argv[1] if len(sys.argv) > 1 else "rootless"
 dist = os.path.join(ROOT, "dist")
 os.makedirs(dist, exist_ok=True)
 out = os.path.join(dist, "JiboMonitor_%s.deb" % scheme)
-
 arch = "iphoneos-arm64e" if scheme == "roothide" else "iphoneos-arm64"
 
 cands = sorted(glob.glob(os.path.join(ROOT, "packages", "*.deb")))
@@ -26,26 +26,31 @@ for c in cands:
 if picked is None and cands:
     picked = cands[0]
 
-tmp = os.path.join(dist, "_raw_%s.deb" % scheme)
+raw = os.path.join(dist, "_raw_%s.deb" % scheme)
 if picked:
     print("Theos 产物:", os.path.basename(picked))
-    import shutil
-    shutil.copy2(picked, tmp)
+    shutil.copy2(picked, raw)
 else:
     print("未找到 Theos 产物，改用自研打包")
-    rc = subprocess.call([sys.executable, os.path.join(ROOT, "tools", "mkdeb.py"), scheme, tmp])
-    if rc != 0:
-        print("自研打包失败 rc=%d" % rc)
+    if subprocess.call([sys.executable, os.path.join(ROOT, "tools", "mkdeb.py"), scheme, raw]) != 0:
+        print("自研打包失败")
         sys.exit(1)
 
-# 用 layout/DEBIAN/control 重写控制信息（版本号、架构、描述）
-rc = subprocess.call([sys.executable, os.path.join(ROOT, "tools", "fix_deb_control.py"),
-                      tmp, out, arch])
-if rc != 0:
+# 1) 补 Info.plist（缺它桌面不会出现图标）
+s1 = os.path.join(dist, "_s1_%s.deb" % scheme)
+if subprocess.call([sys.executable, os.path.join(ROOT, "tools", "inject_plist.py"), raw, s1]) != 0:
+    print("Info.plist 注入失败")
+    sys.exit(1)
+
+# 2) 用 layout/DEBIAN 的正式 control 与 postinst 重写
+if subprocess.call([sys.executable, os.path.join(ROOT, "tools", "fix_deb_control.py"),
+                    s1, out, arch]) != 0:
     print("控制信息重写失败")
     sys.exit(1)
 
+for f in (raw, s1):
+    if os.path.exists(f):
+        os.remove(f)
+
 rc = subprocess.call([sys.executable, os.path.join(ROOT, "tools", "verify_deb.py"), out])
-if rc != 0:
-    print("deb 结构校验未通过")
 sys.exit(rc)
