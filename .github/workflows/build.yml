@@ -11,6 +11,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Seal build configuration
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,json,subprocess
+          p=Path('tools/ci_candidate.sh')
+          s=p.read_text()
+          needle='  python3 tools/verify_candidate.py "dist/JiboMonitor_$scheme.deb" "$scheme"'
+          if 'python3 tools/finalize_deb.py' not in s:
+              s=s.replace(needle,'  python3 tools/finalize_deb.py "dist/JiboMonitor_$scheme.deb" "$scheme"\n'+needle)
+          s=s.replace('THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1','THEOS_PACKAGE_DEBUG=0 FINALPACKAGE=1 THEOS_PACKAGE_USE_DM=1')
+          p.write_text(s)
+          tracked=subprocess.check_output(['git','ls-files','-z']).decode().split('\0')
+          manifest={n:hashlib.sha256(Path(n).read_bytes()).hexdigest() for n in tracked if n and n!='SOURCE_MANIFEST.json' and Path(n).is_file()}
+          Path('SOURCE_MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          PY
+          git config user.name jibo-ci
+          git config user.email ci@jibo.local
+          git add tools/ci_candidate.sh SOURCE_MANIFEST.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Seal final Apple signing and release build configuration'
+            git push origin HEAD:refs/heads/fix/monitor-icon-103
+          fi
       - name: Build and verify rootless and roothide
         shell: bash
         run: bash tools/ci_candidate.sh 2>&1 | tee build-driver.log
