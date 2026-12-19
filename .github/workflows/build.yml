@@ -1,0 +1,144 @@
+name: Build JiboMonitor
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bootstrap sources if missing
+        run: |
+          set -e
+          need=0
+          for f in JiboMonitor/JMCollector.m JiboMonitor/JMAudit.m JiboMonitor/UI/JMAppsVC.m; do
+            [ -f "$f" ] || need=1
+          done
+          if [ "$need" = "0" ]; then
+            echo "sources already present"
+            exit 0
+          fi
+          SRC_URL=$(cat SRC_URL.txt 2>/dev/null | tr -d ' \r\n')
+          if [ -z "$SRC_URL" ]; then echo "no SRC_URL.txt"; exit 1; fi
+          echo "bootstrapping from $SRC_URL"
+          curl -L --retry 4 --retry-delay 3 -o /tmp/src.tgz "$SRC_URL"
+          tar -tzf /tmp/src.tgz | head -30
+          tar -xzf /tmp/src.tgz
+          git config user.email "ci@jibo.local"
+          git config user.name "jibo-ci"
+          git add -A
+          git commit -m "bootstrap: restore source tree" || true
+          git push origin HEAD:main || true
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
+          xcodebuild -version || true
+
+      - name: Install Theos
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          set -e
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          echo "$THEOS/bin" >> $GITHUB_PATH
+          mkdir -p "$THEOS/sdks"
+
+      - name: Fetch iOS SDK
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          set -e
+          cd "$THEOS/sdks"
+          for v in 16.5 15.6; do
+            url="https://github.com/theos/sdks/raw/master/iPhoneOS${v}.sdk.tar.xz"
+            echo "== trying $v =="
+            if curl -L --retry 4 --retry-delay 2 -o sdk.tar.xz "$url"; then
+              if [ -s sdk.tar.xz ] && xz -t sdk.tar.xz 2>/dev/null; then
+                xz -dc sdk.tar.xz | tar -xf -
+                echo "SDK $v ready"
+                break
+              fi
+            fi
+          done
+          ls -la
+
+      - name: Install tools
+        run: |
+          brew install ldid dpkg xz || true
+          python3 -m pip install --user pillow || pip3 install --user pillow || true
+
+      - name: Generate icons
+        run: |
+          python3 tools/mkicon.py || echo "icon generation skipped"
+          ls -la JiboMonitor/*.png || true
+
+      - name: Build rootless
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          set -o pipefail
+          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 2>&1 | tee build-rootless.log
+
+      - name: Stash rootless
+        run: |
+          mkdir -p dist
+          for f in packages/*.deb; do
+            [ -e "$f" ] || continue
+            cp "$f" dist/JiboMonitor_rootless.deb
+          done
+          rm -rf packages .theos
+
+      - name: Build roothide
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          set -o pipefail
+          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 2>&1 | tee build-roothide.log
+
+      - name: Collect debs
+        run: |
+          for f in packages/*.deb; do
+            [ -e "$f" ] || continue
+            cp "$f" dist/JiboMonitor_roothide.deb
+          done
+          ls -la dist
+          (cd dist && shasum -a 256 *.deb > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Inspect packages
+        run: |
+          for d in dist/*.deb; do
+            echo "===== $d"
+            dpkg-deb -I "$d" || true
+            dpkg-deb -c "$d" | grep -E "JiboMonitor$|jmctl|AppIcon|Info.plist|DEBIAN" || true
+          done
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: JiboMonitor-1.0.2
+          path: dist/
+          retention-days: 30
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build-rootless.log
+            build-roothide.log
+          retention-days: 7
