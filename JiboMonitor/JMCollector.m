@@ -1,4 +1,5 @@
 #import "JMCollector.h"
+#include "JMIOKitABI.h"
 #import "JMInventory.h"
 #import "JMAudit.h"
 #include <sys/sysctl.h>
@@ -426,7 +427,7 @@ static NSString *jm_sysctl_str(const char *name) {
     typedef void *(*fn_matching)(const char *);
     typedef int (*fn_getmatching)(mach_port_t, void *, io_iterator_t *);
     typedef io_object_t (*fn_next)(io_iterator_t);
-    typedef int (*fn_props)(io_object_t, CFAllocatorRef, CFMutableDictionaryRef *);
+    typedef JMIOCreatePropertiesFn fn_props;
     typedef int (*fn_release)(io_object_t);
 
     void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
@@ -452,7 +453,7 @@ static NSString *jm_sysctl_str(const char *name) {
     io_object_t svc = nextObj(it);
     if (svc) {
         CFMutableDictionaryRef d = NULL;
-        if (props(svc, kCFAllocatorDefault, &d) == KERN_SUCCESS && d) {
+        if (JMIOCopyProperties(props, svc, &d) == KERN_SUCCESS && d) {
             CFNumberRef v = (CFNumberRef)CFDictionaryGetValue(d, CFSTR("CycleCount"));
             if (v && CFGetTypeID(v) == CFNumberGetTypeID()) {
                 int cyc = 0;

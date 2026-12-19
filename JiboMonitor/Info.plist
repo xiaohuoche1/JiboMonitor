@@ -8,18 +8,12 @@
 	<string>季伯监控</string>
 	<key>CFBundleExecutable</key>
 	<string>JiboMonitor</string>
-	<key>CFBundleIdentifier</key>
-	<string>com.jibo.monitor</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>CFBundleName</key>
-	<string>JiboMonitor</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleShortVersionString</key>
-	<string>1.0.3</string>
-	<key>CFBundleVersion</key>
-	<string>4</string>
+	<key>CFBundleIconFiles</key>
+	<array>
+		<string>AppIcon60</string>
+		<string>AppIcon29</string>
+		<string>AppIcon40</string>
+	</array>
 	<key>CFBundleIcons</key>
 	<dict>
 		<key>CFBundlePrimaryIcon</key>
@@ -34,22 +28,30 @@
 			<string>AppIcon</string>
 		</dict>
 	</dict>
-	<key>CFBundleIconFiles</key>
-	<array>
-		<string>AppIcon60</string>
-		<string>AppIcon29</string>
-		<string>AppIcon40</string>
-	</array>
-	<key>LSRequiresIPhoneOS</key>
-	<true/>
+	<key>CFBundleIdentifier</key>
+	<string>com.jibo.monitor</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>JiboMonitor</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.4</string>
+	<key>CFBundleVersion</key>
+	<string>5</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>cydia</string>
 		<string>sileo</string>
 		<string>zbra</string>
 	</array>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
 	<key>MinimumOSVersion</key>
 	<string>15.0</string>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>
@@ -64,6 +66,8 @@
 	<array>
 		<string>arm64</string>
 	</array>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -75,13 +79,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>UIStatusBarStyle</key>
-	<string>UIStatusBarStyleLightContent</string>
-	<key>UIViewControllerBasedStatusBarAppearance</key>
-	<true/>
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
-	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 </dict>
 </plist>

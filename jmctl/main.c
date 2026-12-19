@@ -283,12 +283,14 @@ static int cmd_kill(int argc, char **argv) {
 }
 
 /* ---------------- 磁盘 IO（IOKit 累计字节） ---------------- */
+#include "JMIOKitABI.h"
+
 static int cmd_diskio(void) {
     typedef unsigned int io_object_t, io_iterator_t;
     typedef void *(*fn_matching)(const char *);
     typedef int (*fn_getmatching)(mach_port_t, void *, io_iterator_t *);
     typedef io_object_t (*fn_next)(io_iterator_t);
-    typedef int (*fn_props)(io_object_t, CFAllocatorRef, CFMutableDictionaryRef *);
+    typedef JMIOCreatePropertiesFn fn_props;
     typedef int (*fn_release)(io_object_t);
 
     void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
@@ -313,7 +315,7 @@ static int cmd_diskio(void) {
     io_object_t svc;
     while ((svc = nextObj(it))) {
         CFMutableDictionaryRef pd = NULL;
-        if (props(svc, kCFAllocatorDefault, &pd) == KERN_SUCCESS && pd) {
+        if (JMIOCopyProperties(props, svc, &pd) == KERN_SUCCESS && pd) {
             CFDictionaryRef st = (CFDictionaryRef)CFDictionaryGetValue(pd, CFSTR("Statistics"));
             if (st && CFGetTypeID(st) == CFDictionaryGetTypeID()) {
                 CFNumberRef n1 = (CFNumberRef)CFDictionaryGetValue(st, CFSTR("BytesRead"));
