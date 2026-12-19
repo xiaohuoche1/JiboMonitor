@@ -59,6 +59,7 @@ jobs:
           C=JiboMonitor/JMCollector.m
           A=JiboMonitor/JMAudit.m
           T=JiboMonitor/UI/JMTheme.m
+          J=jmctl/main.c
 
           grep -q 'netinet/in.h' "$C" || sed -i '' 's|#include <net/if.h>|#include <net/if.h>\n#include <netinet/in.h>|' "$C"
           sed -i '' 's|\[NSDate timeIntervalSince1970\]|[[NSDate date] timeIntervalSince1970]|g' "$C"
@@ -66,15 +67,54 @@ jobs:
           sed -i '' 's|mh\.firstObject\.doubleValue|((NSNumber *)mh.firstObject).doubleValue|g' "$A"
           sed -i '' 's|arr\.lastObject\.doubleValue|((NSNumber *)arr.lastObject).doubleValue|g' "$A"
           sed -i '' 's|arr\.firstObject\.doubleValue|((NSNumber *)arr.firstObject).doubleValue|g' "$A"
-
-          # NSString 不能用 + 拼接，改成 stringByAppendingString
           sed -i '' 's|return \[self duration:d\] + @"前";|return [[self duration:d] stringByAppendingString:@"前"];|g' "$T"
-          sed -i '' 's|return \[JMFormat duration:s\] + @"前";|return [[JMFormat duration:s] stringByAppendingString:@"前"];|g' "$T"
-          grep -n 'stringByAppendingString:@"前"' "$T"
+
+          # jmctl：iOS 无 system()，且 libproc 私有头需兼容
+          if grep -q 'system(cmd);' "$J"; then
+            python3 - "$J" <<'PYEOF'
+import sys, re
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace('#include <pwd.h>', '#include <pwd.h>\n#include <spawn.h>\nextern char **environ;') if 'spawn.h' not in s else s
+s = s.replace('#include <libproc.h>', '#include "/../include/libproc.h"')
+old_start = s.find('static void launch_bundle(const char *bundle) {')
+if old_start >= 0:
+    depth = 0
+    i = old_start
+    while i < len(s):
+        if s[i] == '{': depth += 1
+        elif s[i] == '}':
+            depth -= 1
+            if depth == 0:
+                i += 1
+                break
+        i += 1
+    new = '''static void launch_bundle(const char *bundle) {
+    static const char *cands[] = { "/var/jb/usr/bin/open", "/usr/bin/open",
+                                   "/var/jb/usr/bin/uiopen", "/usr/bin/uiopen", NULL };
+    for (int i = 0; cands[i]; i++) {
+        if (access(cands[i], X_OK) != 0) continue;
+        pid_t pid = 0;
+        char *argv[4];
+        argv[0] = (char *)"open"; argv[1] = (char *)"-b"; argv[2] = (char *)bundle; argv[3] = NULL;
+        posix_spawn_file_actions_t fa;
+        posix_spawn_file_actions_init(&fa);
+        posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        int rc = posix_spawn(&pid, cands[i], &fa, NULL, argv, environ);
+        posix_spawn_file_actions_destroy(&fa);
+        if (rc == 0) return;
+    }
+}'''
+    s = s[:old_start] + new + s[i:]
+open(p, 'w').write(s)
+print("patched jmctl")
+PYEOF
+          fi
 
           git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
-          git add Makefile JiboMonitor include tools 2>/dev/null
-          git commit -q -m "ci: patch compile issues r3" || true
+          git add Makefile JiboMonitor include tools jmctl 2>/dev/null
+          git commit -q -m "ci: patch compile issues r4" || true
           git push -q origin HEAD:main || true
 
       - name: Build rootless
