@@ -16,8 +16,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          PATCH_XZ_SHA=3b3c965933db1c41d274f57418ffd551ea2a9c3f5d0931f09a27e240939d7ef6
-          CHUNKS="AJ88AZ3MQ AN3WD4ZRN FJUHMG6M8 5RQ4N3EQC BVZ9XDJ2Y 2JTL5VWLY"
+          PATCH_XZ_SHA=8aaf370ba8d114906f0d0b08b9cd839493e115be6050db4f4d320b15b1df4bd6
+          CHUNKS="6C778LBEE 6QDLURETW 3P2BCWE54 AZ9NGHF98 CY5VG8PNH G8785R9Y5"
           : > "$RUNNER_TEMP/all.b64"
           for id in $CHUNKS; do
             ok=0
