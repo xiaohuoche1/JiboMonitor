@@ -58,16 +58,23 @@ jobs:
           set +e
           C=JiboMonitor/JMCollector.m
           A=JiboMonitor/JMAudit.m
+          T=JiboMonitor/UI/JMTheme.m
+
           grep -q 'netinet/in.h' "$C" || sed -i '' 's|#include <net/if.h>|#include <net/if.h>\n#include <netinet/in.h>|' "$C"
           sed -i '' 's|\[NSDate timeIntervalSince1970\]|[[NSDate date] timeIntervalSince1970]|g' "$C"
           sed -i '' 's|mh\.lastObject\.doubleValue|((NSNumber *)mh.lastObject).doubleValue|g' "$A"
           sed -i '' 's|mh\.firstObject\.doubleValue|((NSNumber *)mh.firstObject).doubleValue|g' "$A"
           sed -i '' 's|arr\.lastObject\.doubleValue|((NSNumber *)arr.lastObject).doubleValue|g' "$A"
           sed -i '' 's|arr\.firstObject\.doubleValue|((NSNumber *)arr.firstObject).doubleValue|g' "$A"
-          sed -n '162,166p' "$A"
+
+          # NSString 不能用 + 拼接，改成 stringByAppendingString
+          sed -i '' 's|return \[self duration:d\] + @"前";|return [[self duration:d] stringByAppendingString:@"前"];|g' "$T"
+          sed -i '' 's|return \[JMFormat duration:s\] + @"前";|return [[JMFormat duration:s] stringByAppendingString:@"前"];|g' "$T"
+          grep -n 'stringByAppendingString:@"前"' "$T"
+
           git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
           git add Makefile JiboMonitor include tools 2>/dev/null
-          git commit -q -m "ci: patch compile issues" || true
+          git commit -q -m "ci: patch compile issues r3" || true
           git push -q origin HEAD:main || true
 
       - name: Build rootless
@@ -81,11 +88,9 @@ jobs:
           echo "===== ERRORS ====="
           grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-rootless.log | head -40
           echo "===== TAIL ====="
-          tail -15 build-rootless.log
+          tail -12 build-rootless.log
           echo "===== PACKAGES ====="
           ls -la packages 2>/dev/null
-          echo "===== STAGE ====="
-          ls -la .theos/_ 2>/dev/null | head -8
 
       - name: Package rootless
         run: |
@@ -106,7 +111,7 @@ jobs:
           echo "===== ERRORS ====="
           grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-roothide.log | head -40
           echo "===== TAIL ====="
-          tail -15 build-roothide.log
+          tail -12 build-roothide.log
           echo "===== PACKAGES ====="
           ls -la packages 2>/dev/null
 
