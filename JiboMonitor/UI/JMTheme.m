@@ -270,7 +270,7 @@
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
     NSTimeInterval d = now - ts;
     if (d < 1) return @"刚刚";
-    return [self duration:d] + @"前";
+    return [[self duration:d] stringByAppendingString:@"前"];
 }
 + (UIColor *)colorForKey:(NSString *)key {
     if (!key.length) return [JMTheme accent];
