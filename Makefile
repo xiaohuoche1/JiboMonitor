@@ -1,8 +1,9 @@
-TARGET ?= iphone:clang:16.4:15.0
+TARGET := iphone:clang:latest:15.0
 ARCHS := arm64 arm64e
 
-# PACKAGE_FORMAT 是"包类型"（deb/rpm/ipa），压缩用 THEOS_PACKAGE_COMPRESSION_FORMAT
+# 包类型 deb；macOS runner 无 dpkg-deb，故用 dm.pl 打包
 PACKAGE_FORMAT := deb
+THEOS_PACKAGE_USE_DM := 1
 THEOS_PACKAGE_COMPRESSION_FORMAT := gzip
 
 include $(THEOS)/makefiles/common.mk
