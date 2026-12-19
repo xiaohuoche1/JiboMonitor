@@ -6,6 +6,9 @@ on:
 permissions:
   contents: write
 
+env:
+  COMPRESS: gzip
+
 jobs:
   build:
     runs-on: macos-15-intel
@@ -71,18 +74,13 @@ jobs:
           make THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-rootless.log 2>&1
           echo "make RC=$?"
           echo "===== ERRORS ====="
-          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-rootless.log | head -40
+          grep -nE "error:|fatal error|undefined symbol|No such file|cannot find" build-rootless.log | head -40
           echo "===== TAIL ====="
-          tail -12 build-rootless.log
-          echo "===== PACKAGES ====="
+          tail -8 build-rootless.log
           ls -la packages 2>/dev/null
 
-      - name: Package rootless
-        run: |
-          set +e
-          mkdir -p dist
-          cp packages/*.deb dist/JiboMonitor_rootless.deb 2>/dev/null && echo "Theos 产物" || { echo "自研打包"; python3 tools/mkdeb.py rootless dist/JiboMonitor_rootless.deb; }
-          python3 tools/verify_deb.py dist/JiboMonitor_rootless.deb
+      - name: Collect rootless
+        run: python3 tools/collect_deb.py rootless
 
       - name: Build roothide
         env:
@@ -94,22 +92,19 @@ jobs:
           make THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 THEOS_PACKAGE_USE_DM=1 package > build-roothide.log 2>&1
           echo "make RC=$?"
           echo "===== ERRORS ====="
-          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|\*\*\*" build-roothide.log | head -40
+          grep -nE "error:|fatal error|undefined symbol|No such file|cannot find" build-roothide.log | head -40
           echo "===== TAIL ====="
-          tail -12 build-roothide.log
-          echo "===== PACKAGES ====="
+          tail -8 build-roothide.log
           ls -la packages 2>/dev/null
 
-      - name: Package roothide
-        run: |
-          set +e
-          cp packages/*.deb dist/JiboMonitor_roothide.deb 2>/dev/null && echo "Theos 产物" || { echo "自研打包"; python3 tools/mkdeb.py roothide dist/JiboMonitor_roothide.deb; }
-          python3 tools/verify_deb.py dist/JiboMonitor_roothide.deb
+      - name: Collect roothide
+        run: python3 tools/collect_deb.py roothide
 
       - name: Checksums
         run: |
           set +e
           cd dist && shasum -a 256 *.deb | tee SHA256SUMS.txt
+          ls -la
 
       - name: Upload
         if: always()
