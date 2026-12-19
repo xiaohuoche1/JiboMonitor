@@ -41,17 +41,6 @@ typedef NS_ENUM(NSInteger, JMAnomalyKind) {
 @property (nonatomic, copy)   NSString *metricText;
 @end
 
-@interface JMAnomalyDetector : NSObject
-+ (instancetype)shared;
-- (void)feed:(NSArray<JMProcInfo *> *)procs
-        apps:(NSArray<JMAppInfo *> *)apps
-      tweaks:(NSArray<JMTweakInfo *> *)tweaks;
-- (JMScanReport *)analyzeWithSystem:(JMSystemInfo *)sys
-                              procs:(NSArray<JMProcInfo *> *)procs
-                               apps:(NSArray<JMAppInfo *> *)apps
-                             tweaks:(NSArray<JMTweakInfo *> *)tweaks;
-@end
-
 @interface JMScanReport : NSObject
 @property (nonatomic, strong) NSArray<JMAnomaly *> *anomalies;
 @property (nonatomic, assign) NSTimeInterval scannedAt;
@@ -62,6 +51,17 @@ typedef NS_ENUM(NSInteger, JMAnomalyKind) {
 @property (nonatomic, assign) NSUInteger checkedTweaks;
 @property (nonatomic, assign) double healthScore;   // 0..100 整机健康
 - (NSString *)plainSummary;
+@end
+
+@interface JMAnomalyDetector : NSObject
++ (instancetype)shared;
+- (void)feed:(NSArray<JMProcInfo *> *)procs
+        apps:(NSArray<JMAppInfo *> *)apps
+      tweaks:(NSArray<JMTweakInfo *> *)tweaks;
+- (JMScanReport *)analyzeWithSystem:(JMSystemInfo *)sys
+                              procs:(NSArray<JMProcInfo *> *)procs
+                               apps:(NSArray<JMAppInfo *> *)apps
+                             tweaks:(NSArray<JMTweakInfo *> *)tweaks;
 @end
 
 /* ---------- 保护 ---------- */
