@@ -19,24 +19,20 @@ jobs:
 
       - name: Sync sources
         run: |
-          set -e
+          set +e
           WANT=$(cat SRC_URL.txt 2>/dev/null | tr -d ' \r\n')
           WANTVER=$(printf '%s' "$WANT" | shasum -a 256 | cut -c1-16)
           HAVEVER=$(cat .srcver.remote 2>/dev/null | tr -d ' \r\n')
           echo "want=$WANTVER have=$HAVEVER"
           if [ "$WANTVER" = "$HAVEVER" ] && [ -f JiboMonitor/JMCollector.m ]; then
-            echo "source snapshot already applied"
-            exit 0
+            echo "source snapshot already applied"; exit 0
           fi
-          curl -sL --retry 4 --retry-delay 3 -o /tmp/src.tgz "$WANT"
-          tar -xzf /tmp/src.tgz
+          curl -sL --retry 4 --retry-delay 3 -o /tmp/src.tgz "$WANT" && tar -xzf /tmp/src.tgz || exit 1
           printf '%s' "$WANTVER" > .srcver.remote
-          git config user.email "ci@jibo.local"
-          git config user.name "jibo-ci"
-          git add -A
-          git commit -q -m "sync: apply source snapshot $WANTVER" || true
-          git push -q origin HEAD:main || true
-          echo "synced"
+          git config user.email "ci@jibo.local"; git config user.name "jibo-ci"
+          git add -A; git commit -q -m "sync: apply source snapshot $WANTVER"
+          git push -q origin HEAD:main
+          echo synced
 
       - name: Select Xcode 16.4
         run: |
@@ -47,13 +43,12 @@ jobs:
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
-          set -e
+          set +e
           git clone -q --depth 1 https://github.com/theos/theos.git "$THEOS"
-          git -C "$THEOS" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null || true
+          git -C "$THEOS" submodule -q update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates 2>/dev/null
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
-          mkdir -p "$THEOS/sdks"
-          echo "theos ok"
+          mkdir -p "$THEOS/sdks" && echo "theos ok"
 
       - name: Link Xcode SDK
         env:
@@ -63,31 +58,35 @@ jobs:
           VER=$(xcrun --sdk iphoneos --show-sdk-version)
           ln -sfn "$SDK" "$THEOS/sdks/iPhoneOS${VER}.sdk"
           echo "linked iPhoneOS${VER}"
+          ls "$THEOS/sdks"
 
       - name: Install ldid
         run: |
           mkdir -p "$HOME/bin"; echo "$HOME/bin" >> $GITHUB_PATH
-          curl -sfL --retry 3 -o /tmp/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64 && chmod +x /tmp/ldid && mv /tmp/ldid "$HOME/bin/ldid"
-          echo "ldid ready"
+          curl -sfL --retry 3 -o /tmp/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
+          chmod +x /tmp/ldid; mv /tmp/ldid "$HOME/bin/ldid"; echo "ldid ready"
 
       - name: Generate icons
         run: |
           python3 tools/mkicon.py 2>&1 | tail -2
           ls JiboMonitor/AppIcon*.png | head -3
 
-      # 只打印错误行，保证日志短到能一次读完
-      - name: Build rootless (quiet)
+      - name: Build rootless
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
+          set +e
           make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 > build-rootless.log 2>&1
           RC=$?
-          echo "make return code: $RC"
-          echo "===== 错误行 ====="
-          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find" build-rootless.log | head -40 || echo "(无 error 行)"
-          echo "===== 最后 30 行 ====="
-          tail -30 build-rootless.log
-          if [ $RC -ne 0 ] || ! ls packages/*.deb >/dev/null 2>&1; then echo "BUILD_FAILED"; exit 1; fi
+          echo "make RC=$RC"
+          echo "===== ERROR LINES ====="
+          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]" build-rootless.log | head -40
+          echo "===== TAIL 40 ====="
+          tail -40 build-rootless.log
+          echo "===== END ====="
+          ls -la packages 2>/dev/null
+          if [ $RC -ne 0 ]; then echo "BUILD_FAILED rc=$RC"; exit 1; fi
+          if ! ls packages/*.deb >/dev/null 2>&1; then echo "NO_DEB_PRODUCED"; exit 1; fi
           echo "BUILD_OK"
 
       - name: Stash rootless
@@ -97,18 +96,21 @@ jobs:
           ls -la dist
           rm -rf packages .theos
 
-      - name: Build roothide (quiet)
+      - name: Build roothide
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
+          set +e
           make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 > build-roothide.log 2>&1
           RC=$?
-          echo "make return code: $RC"
-          echo "===== 错误行 ====="
-          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find" build-roothide.log | head -40 || echo "(无 error 行)"
-          echo "===== 最后 30 行 ====="
-          tail -30 build-roothide.log
-          if [ $RC -ne 0 ] || ! ls packages/*.deb >/dev/null 2>&1; then echo "BUILD_FAILED"; exit 1; fi
+          echo "make RC=$RC"
+          echo "===== ERROR LINES ====="
+          grep -nE "error:|fatal error|undefined symbol|ld: |No such file|cannot find|Error [0-9]" build-roothide.log | head -40
+          echo "===== TAIL 40 ====="
+          tail -40 build-roothide.log
+          echo "===== END ====="
+          if [ $RC -ne 0 ]; then echo "BUILD_FAILED rc=$RC"; exit 1; fi
+          if ! ls packages/*.deb >/dev/null 2>&1; then echo "NO_DEB_PRODUCED"; exit 1; fi
           echo "BUILD_OK"
 
       - name: Collect debs
@@ -119,11 +121,17 @@ jobs:
 
       - name: Inspect packages
         run: |
+          set +e
           for d in dist/*.deb; do
             echo "===== $d"
             ar t "$d"
             rm -rf /tmp/x; mkdir -p /tmp/x
-            ( cd /tmp/x && ar x "$(cd - >/dev/null; echo "$OLDPWD/$d")" 2>/dev/null; for m in data.tar.*; do [ -e "$m" ] && tar -tf "$m" | grep -cE "." && tar -tf "$m" | grep -E "JiboMonitor$|jmctl|Info.plist" ; done )
+            ( cd /tmp/x && ar x "$(cd - >/dev/null; echo "$OLDPWD/$d")" 2>/dev/null
+              for m in data.tar.*; do
+                [ -e "$m" ] || continue
+                echo "files in $m: $(tar -tf "$m" | wc -l)"
+                tar -tf "$m" | grep -E "JiboMonitor$|jmctl|Info.plist|AppIcon60" || true
+              done )
           done
 
       - name: Upload
