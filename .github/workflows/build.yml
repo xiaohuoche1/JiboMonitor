@@ -17,54 +17,55 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Bootstrap sources if missing
+      # 用 .srcver 版本号决定是否用 SRC_URL.txt 里的快照覆盖源码
+      - name: Sync sources
         run: |
           set -e
-          need=0
-          for f in JiboMonitor/JMCollector.m JiboMonitor/JMAudit.m JiboMonitor/UI/JMAppsVC.m; do
-            [ -f "$f" ] || need=1
-          done
-          if [ "$need" = "0" ]; then echo "sources already present"; exit 0; fi
-          SRC_URL=$(cat SRC_URL.txt 2>/dev/null | tr -d ' \r\n')
-          echo "bootstrapping from $SRC_URL"
-          curl -L --retry 4 --retry-delay 3 -o /tmp/src.tgz "$SRC_URL"
+          WANT=$(cat SRC_URL.txt 2>/dev/null | tr -d ' \r\n')
+          WANTVER=$(printf '%s' "$WANT" | shasum -a 256 | cut -c1-16)
+          HAVEVER=$(cat .srcver.remote 2>/dev/null | tr -d ' \r\n')
+          echo "want=$WANTVER have=$HAVEVER"
+          if [ "$WANTVER" = "$HAVEVER" ] && [ -f JiboMonitor/JMCollector.m ]; then
+            echo "source snapshot already applied"
+            exit 0
+          fi
+          curl -L --retry 4 --retry-delay 3 -o /tmp/src.tgz "$WANT"
+          tar -tzf /tmp/src.tgz | head -30
           tar -xzf /tmp/src.tgz
+          printf '%s' "$WANTVER" > .srcver.remote
           git config user.email "ci@jibo.local"
           git config user.name "jibo-ci"
-          git add -A; git commit -m "bootstrap: restore source tree" || true
+          git add -A
+          git commit -m "sync: apply source snapshot $WANTVER" || true
           git push origin HEAD:main || true
 
       - name: Select Xcode 16.4
         run: |
           sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Install Theos
+      - name: Install Theos (shallow, no LFS)
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
           set -e
-          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          git clone --depth 1 https://github.com/theos/theos.git "$THEOS"
+          git -C "$THEOS" submodule update --init --depth 1 vendor/include vendor/lib vendor/dm.pl vendor/logos vendor/templates || true
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
           mkdir -p "$THEOS/sdks"
 
-      # 关键修正：theos/sdks 仓库走 LFS，裸 curl 拿到的是指针文件（219KB）。
-      # 直接用 Xcode 自带的 iPhoneOS SDK 建立 theos 软链。
       - name: Link Xcode SDK into Theos
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
           set -e
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          echo "Xcode SDK: $SDK"
           VER=$(xcrun --sdk iphoneos --show-sdk-version)
-          echo "SDK version: $VER"
+          echo "SDK $VER at $SDK"
           ln -sfn "$SDK" "$THEOS/sdks/iPhoneOS${VER}.sdk"
           ls -la "$THEOS/sdks"
-          # 备用：也做一份 16.4 名字的链接，便于 TARGET 指定
-          ln -sfn "$SDK" "$THEOS/sdks/iPhoneOS16.4.sdk" || true
 
       - name: Install ldid (prebuilt, no brew)
         run: |
@@ -80,10 +81,7 @@ jobs:
             chmod +x /tmp/ldid && mv /tmp/ldid "$HOME/bin/ldid"
           fi
           file "$HOME/bin/ldid" || true
-          "$HOME/bin/ldid" -h 2>&1 | head -3 || echo "ldid 自检失败（可能是架构不符）"
-
-      - name: Install pillow for icon script
-        run: python3 -m pip install --user pillow 2>/dev/null || pip3 install --user pillow 2>/dev/null || true
+          "$HOME/bin/ldid" 2>&1 | head -3 || true
 
       - name: Generate icons
         run: |
@@ -96,9 +94,10 @@ jobs:
         run: |
           set -o pipefail
           make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 2>&1 | tee build-rootless.log
-          ls -la packages || true
+          echo "=== packages ==="; ls -la packages || true
 
       - name: Stash rootless
+        if: success()
         run: |
           mkdir -p dist
           for f in packages/*.deb; do [ -e "$f" ] || continue; cp "$f" dist/JiboMonitor_rootless.deb; done
@@ -106,33 +105,51 @@ jobs:
           rm -rf packages .theos
 
       - name: Build roothide
+        if: success()
         env:
           THEOS: ${{ github.workspace }}/theos
         run: |
           set -o pipefail
           make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 2>&1 | tee build-roothide.log
-          ls -la packages || true
+          echo "=== packages ==="; ls -la packages || true
 
       - name: Collect debs
+        if: success()
         run: |
           for f in packages/*.deb; do [ -e "$f" ] || continue; cp "$f" dist/JiboMonitor_roothide.deb; done
           ls -la dist
           (cd dist && shasum -a 256 *.deb > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - name: Inspect packages
+        if: success()
         run: |
           for d in dist/*.deb; do
             echo "===== $d"
-            ( mkdir -p /tmp/x && cd /tmp/x && rm -f * 2>/dev/null; ar t "$OLDPWD/$d" || true
-              ar x "$OLDPWD/$d" 2>/dev/null || true
-              for m in data.tar.* control.tar.*; do
-                [ -e "$m" ] || continue
-                echo "--- $m ---"
-                tar -tvf "$m" 2>/dev/null | grep -E "JiboMonitor$|jmctl|AppIcon|Info.plist|control" | head -20 || true
-              done )
+            mkdir -p /tmp/x && cd /tmp/x
+            ar t "$OLDPWD/$d" || true
+            ar x "$OLDPWD/$d" 2>/dev/null || true
+            for m in data.tar.* control.tar.*; do
+              [ -e "$m" ] || continue
+              echo "--- $m ---"
+              tar -tvf "$m" 2>/dev/null | grep -E "JiboMonitor$|jmctl|AppIcon|Info.plist|control" | head -20 || true
+            done
+            cd "$OLDPWD"
+          done
+
+      # 失败时把编译器真实报错塞进日志尾部，一次看清
+      - name: Dump errors
+        if: failure()
+        run: |
+          for f in build-rootless.log build-roothide.log; do
+            [ -e "$f" ] || continue
+            echo "############ $f"
+            grep -nE "error:|fatal error|undefined|No such file|clang: |ld: " "$f" | head -80 || true
+            echo "---- tail ----"
+            tail -40 "$f" || true
           done
 
       - name: Upload
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: JiboMonitor-1.0.2
