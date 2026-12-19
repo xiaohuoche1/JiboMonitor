@@ -5,13 +5,28 @@ cd "$(dirname "$0")/.." || exit 1
 FAIL=0
 
 echo "=== 1. 助手语法检查 ==="
-STUB=""
-if [ -d /tmp/stub ]; then STUB="-I/tmp/stub"; fi
-if command -v clang >/dev/null 2>&1; then
-  clang -fsyntax-only -Wall -Wextra -Wno-unused-parameter $STUB -IJiboMonitor -I. jmctl/main.c \
-    && echo "OK  jmctl/main.c" || { echo "FAIL jmctl/main.c"; FAIL=1; }
+# 优先级：Theos 链好的 iOS SDK > 本地 stub 头 > 跳过
+# 绝不能用 macOS 主机头去检查 iOS 私有头（sys/proc.h、libproc.h 字段不同，必然误报）
+SDK=""
+if command -v xcrun >/dev/null 2>&1; then
+  SDK=$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
+fi
+if [ -z "$SDK" ] && [ -d "$(dirname "$0")/../theos/sdks" ]; then
+  SDK=$(ls -d "$(dirname "$0")"/../theos/sdks/iPhoneOS*.sdk 2>/dev/null | head -1)
+fi
+
+if command -v clang >/dev/null 2>&1 && [ -n "$SDK" ] && [ -d "$SDK" ]; then
+  clang -fsyntax-only -target arm64-apple-ios15.0 -isysroot "$SDK" \
+        -Wall -Wextra -Wno-unused-parameter -include stdbool.h \
+        -Iinclude -IJiboMonitor -I. jmctl/main.c \
+    && echo "OK  jmctl/main.c (iOS SDK: $SDK)" \
+    || { echo "FAIL jmctl/main.c"; FAIL=1; }
+elif command -v clang >/dev/null 2>&1 && [ -d /tmp/stub ]; then
+  clang -fsyntax-only -I/tmp/stub -include stdbool.h -Iinclude -IJiboMonitor -I. jmctl/main.c \
+    && echo "OK  jmctl/main.c (stub 头)" \
+    || { echo "FAIL jmctl/main.c"; FAIL=1; }
 else
-  echo "SKIP clang 不可用"
+  echo "SKIP 无 iOS SDK 也无 stub 头，跳过语法检查（交由 make 编译验证）"
 fi
 
 echo "=== 2. 流量 schema 逻辑 ==="
