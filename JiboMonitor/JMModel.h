@@ -110,7 +110,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy)   NSString *productType;
 @property (nonatomic, copy)   NSString *systemVersion;
 @property (nonatomic, copy)   NSString *kernelVersion;
-@property (nonatomic, copy)   NSString *jailbreakType;   // rootless / roothide / rootful
+@property (nonatomic, copy)   NSString *jailbreakType;   // rootless / roothide / rootful / unknown
+@property (nonatomic, copy)   NSString *jailbreakPath;   // 判定依据（命中的路径或环境变量）
 @property (nonatomic, copy)   NSString *socName;
 @property (nonatomic, assign) int cpuCores;
 @property (nonatomic, assign) double load1, load5, load15;

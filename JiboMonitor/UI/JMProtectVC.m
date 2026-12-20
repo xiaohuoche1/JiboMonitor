@@ -334,7 +334,9 @@
                        @"i":@"iphone.gen3", @"c":[JMTheme accent]}];
     [_rows addObject:@{@"t":@"系统", @"v":[NSString stringWithFormat:@"iOS %@ / 内核 %@", s.systemVersion, s.kernelVersion],
                        @"i":@"gear", @"c":[JMTheme mem]}];
-    [_rows addObject:@{@"t":@"越狱环境", @"v":[s.jailbreakType isEqualToString:@"rootless"] ? @"rootless（/var/jb）" : s.jailbreakType,
+    [_rows addObject:@{@"t":@"越狱环境", @"v":[NSString stringWithFormat:@"%@ · %@",
+                        [JMFormat jailbreakName:s.jailbreakType],
+                        s.jailbreakPath.length ? s.jailbreakPath : @"无判定依据"],
                        @"i":@"wrench.and.screwdriver", @"c":[JMTheme net]}];
     [_rows addObject:@{@"t":@"运行时长", @"v":[JMFormat duration:s.uptime],
                        @"i":@"clock", @"c":[JMTheme ok]}];

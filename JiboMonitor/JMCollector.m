@@ -63,6 +63,40 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
 
 /* ---------- 路径 ---------- */
 @implementation JMPaths
++ (NSString *)detectJailbreakType:(NSString **)evidence {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    /* 1. 隐根：roothide 把 rootfs 放在 tweaksupport，且不长出 /var/jb */
+    NSArray *rh = @[ @"/var/containers/Bundle/tweaksupport",
+                     @"/var/containers/Bundle/tweaksupport/usr/lib",
+                     @"/var/containers/Bundle/tweaksupport/Library/MobileSubstrate/DynamicLibraries",
+                     @"/var/mobile/Library/roothide" ];
+    for (NSString *p in rh) {
+        if ([fm fileExistsAtPath:p]) { if (evidence) *evidence = p; return @"roothide"; }
+    }
+    /* 2. 隐根注入的子进程会带 JB_ROOT_PATH */
+    const char *env = getenv("JB_ROOT_PATH");
+    if (env && strlen(env) > 0) {
+        NSString *e = [NSString stringWithUTF8String:env] ?: @"";
+        if (evidence) *evidence = [@"JB_ROOT_PATH=" stringByAppendingString:e];
+        return [e containsString:@"tweaksupport"] ? @"roothide" : @"rootless";
+    }
+    /* 3. 无根：Dopamine / TrollStore 系，根在 /var/jb */
+    NSArray *rl = @[ @"/var/jb/usr/lib", @"/var/jb/usr/bin/dpkg", @"/var/jb/Library" ];
+    for (NSString *p in rl) {
+        if ([fm fileExistsAtPath:p]) { if (evidence) *evidence = p; return @"rootless"; }
+    }
+    /* 4. 有根：传统 rootful，越狱文件直接铺在 / */
+    NSArray *rf = @[ @"/Library/MobileSubstrate",
+                     @"/usr/lib/libhooker.dylib",
+                     @"/usr/lib/libsubstrate.dylib",
+                     @"/usr/lib/libellekit.dylib" ];
+    for (NSString *p in rf) {
+        if ([fm fileExistsAtPath:p]) { if (evidence) *evidence = p; return @"rootful"; }
+    }
+    if (evidence) *evidence = @"未发现 /var/jb、tweaksupport 或越狱库";
+    return @"unknown";
+}
+
 + (NSString *)jbRoot {
     static NSString *root = nil;
     static dispatch_once_t once;
@@ -553,9 +587,11 @@ static NSString *jm_sysctl_str(const char *name) {
         _sys.uptime = (uint64_t)([[NSDate date] timeIntervalSince1970] - bt.tv_sec);
     }
     _sys.thermalState = (int)[[NSProcessInfo processInfo] thermalState];
-    _sys.jailbreakType = [JMPaths jbRoot].length > 0 ? @"rootless" : @"rootful";
-    if ([[NSFileManager defaultManager] fileExistsAtPath:@"/var/jb/basebin/jbctl"] == NO &&
-        [[NSFileManager defaultManager] fileExistsAtPath:@"/var/jb/usr/bin/jbrootless"]) { }
+    /* 以前只判断 /var/jb：隐根（roothide）根本没有这个目录，于是被误判成「有根」。
+       现在按可靠性依次探测，并把命中的依据留下来给用户看。 */
+    NSString *jbPath = nil;
+    _sys.jailbreakType = [JMCollector detectJailbreakType:&jbPath];
+    _sys.jailbreakPath = jbPath ?: @"";
 
     /* 数据源优先级：品牌名优先，其次 SoC 标识 */
     static NSDictionary *socMap = nil;
@@ -740,7 +776,7 @@ static JMProcInfo *jm_copy_proc(JMProcInfo *src) {
 static JMSystemInfo *jm_copy_system(JMSystemInfo *src) {
     JMSystemInfo *s = [JMSystemInfo new];
     s.deviceModel=src.deviceModel; s.productType=src.productType; s.systemVersion=src.systemVersion;
-    s.kernelVersion=src.kernelVersion; s.jailbreakType=src.jailbreakType; s.socName=src.socName;
+    s.kernelVersion=src.kernelVersion; s.jailbreakType=src.jailbreakType; s.jailbreakPath=src.jailbreakPath; s.socName=src.socName;
     s.cpuCores=src.cpuCores; s.load1=src.load1; s.load5=src.load5; s.load15=src.load15;
     s.uptime=src.uptime; s.cpuTotalUsage=src.cpuTotalUsage; s.thermalState=src.thermalState;
     s.thermalLevel=src.thermalLevel; s.crashCount=src.crashCount; s.appCount=src.appCount;
@@ -954,7 +990,8 @@ static JMSystemInfo *jm_copy_system(JMSystemInfo *src) {
 - (NSString *)exportSummaryText {
     NSMutableString *s = [NSMutableString string];
     [s appendFormat:@"季伯监控 报告 %@\n", [NSDate date]];
-    [s appendFormat:@"设备 %@ (%@) iOS %@  越狱 %@\n", _sys.socName, _sys.productType, _sys.systemVersion, _sys.jailbreakType];
+    [s appendFormat:@"设备 %@ (%@) iOS %@  越狱 %@ (%@)\n", _sys.socName, _sys.productType, _sys.systemVersion,
+                   _sys.jailbreakType, _sys.jailbreakPath];
     [s appendFormat:@"内存 %.2f/%.2f GB 压力 %.0f%%\n",
         _sys.mem.used/1073741824.0, _sys.mem.total/1073741824.0, _sys.mem.pressure*100];
     [s appendFormat:@"存储 %.1f/%.1f GB\n", _sys.disk.used/1073741824.0, _sys.disk.total/1073741824.0];

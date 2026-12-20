@@ -1,4 +1,4 @@
-name: Build JiboMonitor 1.2.1 faster first screen
+name: Build JiboMonitor 1.2.2 roothide detection
 on:
   workflow_dispatch:
 permissions:
@@ -20,5 +20,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: JiboMonitor-1.2.1-test
+          name: JiboMonitor-1.2.2-test
           path: dist/

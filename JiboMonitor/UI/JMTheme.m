@@ -388,6 +388,7 @@
     if ([t containsString:@"roothide"] || [t containsString:@"root hide"]) return @"隐根";
     if ([t containsString:@"rootless"]) return @"无根";
     if ([t containsString:@"rootful"])  return @"有根";
+    if ([t isEqualToString:@"unknown"]) return @"未知环境";
     return type;
 }
 + (UIImage *)glyphIconForText:(NSString *)text color:(UIColor *)color size:(CGFloat)size {
