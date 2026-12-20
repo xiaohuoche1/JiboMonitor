@@ -85,6 +85,7 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
 @implementation JMAppCell {
     UIImage *_iconSource;    /* 上一次绘制用到的原图 */
     UIImage *_iconRendered;  /* 已经圆角缩放好的成品 */
+    BOOL _pillStyle;         /* 右侧用胶囊标签（体检页）还是大号数值（应用列表） */
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     if ((self = [super initWithStyle:style reuseIdentifier:reuseIdentifier])) {
@@ -169,8 +170,15 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
 
     NSString *unit = nil; double frac = 0;
     NSString *v = JMAppMetricText(app, key, &unit, &frac);
+    _pillStyle = NO;
     _metricLabel.text = v;
+    _metricLabel.font = [JMTheme font:17 weight:UIFontWeightBold];
+    _metricLabel.textAlignment = NSTextAlignmentRight;
+    _metricLabel.backgroundColor = [UIColor clearColor];
+    _metricLabel.layer.cornerRadius = 0;
+    _metricLabel.clipsToBounds = NO;
     _metricUnit.text = unit;
+    _metricUnit.textColor = [JMTheme sub];
     UIColor *c = JMSortColor(key);
     _metricLabel.textColor = (key == JMSortCPU || key == JMSortHeat || key == JMSortPower)
         ? [JMTheme colorForPercent:frac * 100] : c;
@@ -190,7 +198,8 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
 - (void)configureWithAnomaly:(JMAnomaly *)a {
     _badgeView.image = nil;
     _rankLabel.text = @"";
-    [self setIcon:a.icon fallback:a.title color:[self colorForSeverity:a.severity]];
+    /* 图标底色按进程名取色：以前统一用严重度色，一屏几十个红方块分不出谁是谁 */
+    [self setIcon:a.icon fallback:a.title color:[JMFormat colorForKey:(a.procRole.length ? a.title : (a.bundleId ?: a.title))]];
     if (a.procRole.length) {
         /* 系统守护进程：名字后面直接跟中文角色，另起一行写清理结论 */
         _nameLabel.text = [NSString stringWithFormat:@"%@ · %@", a.title, a.procRole];
@@ -205,10 +214,17 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
         _hintLabel.textColor = [self colorForClean:a.cleanLevel];
         _hintLabel.hidden = (_hintLabel.text.length == 0);
     }
+    _pillStyle = YES;
     _metricLabel.text = a.severity == JMSeverityCritical ? @"严重" :
                         (a.severity == JMSeverityWarn ? @"警告" : @"提示");
+    _metricLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightBold];
+    _metricLabel.textAlignment = NSTextAlignmentCenter;
     _metricLabel.textColor = [self colorForSeverity:a.severity];
-    _metricUnit.text = a.systemDaemon ? @"系统" : @"";
+    _metricLabel.backgroundColor = [[self colorForSeverity:a.severity] colorWithAlphaComponent:0.16];
+    _metricLabel.layer.cornerRadius = 9;
+    _metricLabel.clipsToBounds = YES;
+    _metricUnit.text = a.systemDaemon ? @"系统服务" : @"";
+    _metricUnit.textColor = a.systemDaemon ? [self colorForClean:a.cleanLevel] : [JMTheme sub];
     _bar.barColor = _metricLabel.textColor;
     _bar.progress = a.score / 100.0;
     _dot.backgroundColor = [self colorForSeverity:a.severity];
@@ -270,8 +286,13 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
         _subLabel.frame = CGRectMake(tx, mid + 1, tW, 13);
         _bar.frame = CGRectMake(tx, mid + 17, MIN(120, b.size.width - tx - pad - mw), 4);
     }
-    _metricLabel.frame = CGRectMake(b.size.width - pad - mw, b.size.height / 2 - 20, mw, 22);
-    _metricUnit.frame = CGRectMake(b.size.width - pad - mw, b.size.height / 2 + 1, mw, 12);
+    if (_pillStyle) {
+        _metricLabel.frame = CGRectMake(b.size.width - pad - 50, mid - 24, 50, 20);
+        _metricUnit.frame = CGRectMake(b.size.width - pad - 56, mid - 1, 56, 12);
+    } else {
+        _metricLabel.frame = CGRectMake(b.size.width - pad - mw, b.size.height / 2 - 20, mw, 22);
+        _metricUnit.frame = CGRectMake(b.size.width - pad - mw, b.size.height / 2 + 1, mw, 12);
+    }
     _badgeView.frame = CGRectMake(b.size.width - pad - 16, 8, 14, 14);
     if (!_badgeView.image) _badgeView.frame = CGRectZero;
 }

@@ -265,6 +265,12 @@
     _seg = [[UISegmentedControl alloc] initWithItems:@[@"全部", @"严重", @"警告", @"提示", @"可清理"]];
     _seg.selectedSegmentIndex = 0;
     if (@available(iOS 13.0, *)) _seg.selectedSegmentTintColor = [JMTheme accent];
+    [_seg setTitleTextAttributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightMedium],
+                                    NSForegroundColorAttributeName: [JMTheme sub] }
+                        forState:UIControlStateNormal];
+    [_seg setTitleTextAttributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold],
+                                    NSForegroundColorAttributeName: [UIColor blackColor] }
+                        forState:UIControlStateSelected];
     [_seg addTarget:self action:@selector(filterChanged) forControlEvents:UIControlEventValueChanged];
     [_scroll addSubview:_seg];
 
@@ -303,9 +309,12 @@
 
     _scanBtn.frame = CGRectMake(14, y, w - 28, 52);
     y += 52 + 8;
+    BOOL scanning = _scanning;
+    _prog.hidden = !scanning;
+    _progLabel.hidden = !scanning;
     _prog.frame = CGRectMake(20, y, w - 40, 3);
     _progLabel.frame = CGRectMake(20, y + 5, w - 40, 14);
-    y += 24;
+    y += scanning ? 24 : 6;
     _seg.frame = CGRectMake(14, y, w - 28, 32);
     y += 32 + 8;
 
