@@ -63,7 +63,7 @@ typedef int (*jm_proc_pid_rusage_t)(int pid, int flavor, void *buffer);
 
 /* ---------- 路径 ---------- */
 @implementation JMPaths
-+ (NSString *)detectJailbreakType:(NSString **)evidence {
+static NSString *jm_detect_jailbreak(NSString **evidence) {
     NSFileManager *fm = [NSFileManager defaultManager];
     /* 1. 隐根：roothide 把 rootfs 放在 tweaksupport，且不长出 /var/jb */
     NSArray *rh = @[ @"/var/containers/Bundle/tweaksupport",
@@ -590,7 +590,7 @@ static NSString *jm_sysctl_str(const char *name) {
     /* 以前只判断 /var/jb：隐根（roothide）根本没有这个目录，于是被误判成「有根」。
        现在按可靠性依次探测，并把命中的依据留下来给用户看。 */
     NSString *jbPath = nil;
-    _sys.jailbreakType = [JMCollector detectJailbreakType:&jbPath];
+    _sys.jailbreakType = jm_detect_jailbreak(&jbPath);
     _sys.jailbreakPath = jbPath ?: @"";
 
     /* 数据源优先级：品牌名优先，其次 SoC 标识 */
