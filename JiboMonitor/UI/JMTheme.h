@@ -72,8 +72,10 @@ NS_ASSUME_NONNULL_BEGIN
 /* 为插件生成美化图标（按包名哈希取渐变+字形） */
 + (UIImage *)glyphIconForText:(NSString *)text color:(UIColor *)color size:(CGFloat)size;
 + (UIColor *)colorForKey:(NSString *)key;
-/* hw.machine（iPhone15,3）→ 市场名（iPhone 14 Pro Max），表里没有就原样返回 */
+/* hw.machine（iPhone15,3）→ 市场名（iPhone 14 Pro Max）；未收录机型给可读兜底 */
 + (NSString *)modelName:(nullable NSString *)productType;
+/* rootless→无根、roothide→隐根、rootful→有根 */
++ (NSString *)jailbreakName:(nullable NSString *)type;
 @end
 
 /* 生成一个渐变圆角容器（供图标底色） */

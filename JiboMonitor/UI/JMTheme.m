@@ -373,7 +373,22 @@
         };
     });
     NSString *n = map[productType];
-    return n.length ? n : productType;
+    if (n.length) return n;
+    /* 未收录：别把 iPhone18,1 这种硬件码直接怼到标题上 */
+    if ([productType hasPrefix:@"iPhone"]) return @"iPhone（未收录机型）";
+    if ([productType hasPrefix:@"iPad"])   return @"iPad（未收录机型）";
+    if ([productType hasPrefix:@"iPod"])   return @"iPod touch";
+    if ([productType hasPrefix:@"RealityDevice"]) return @"Apple Vision Pro";
+    return productType;
+}
+
++ (NSString *)jailbreakName:(NSString *)type {
+    if (!type.length) return @"未知环境";
+    NSString *t = [type lowercaseString];
+    if ([t containsString:@"roothide"] || [t containsString:@"root hide"]) return @"隐根";
+    if ([t containsString:@"rootless"]) return @"无根";
+    if ([t containsString:@"rootful"])  return @"有根";
+    return type;
 }
 + (UIImage *)glyphIconForText:(NSString *)text color:(UIColor *)color size:(CGFloat)size {
     static NSCache *cache; static dispatch_once_t once;

@@ -14,13 +14,15 @@
     UIView *_statusCard;
     UILabel *_statusTitle, *_statusSub;
     UISwitch *_switch;
+    JMGlassView *_sysEntry;
+    UILabel *_sysEntryLabel, *_sysEntrySub;
 }
 @end
 
 @implementation JMProtectVC
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"保护";
+    self.title = @"更多";
     self.view.backgroundColor = [JMTheme bg];
     JMInstallBackdrop(self.view, [JMTheme ok], [JMTheme accent]);
 
@@ -36,6 +38,22 @@
     _statusSub.textColor = [JMTheme sub];
     _statusSub.numberOfLines = 3;
     [_statusCard addSubview:_statusSub];
+
+    _sysEntry = JMAddGlass(self.view, 18, [JMTheme mem]);
+    _sysEntryLabel = [UILabel new];
+    _sysEntryLabel.text = @"系统信息";
+    _sysEntryLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    _sysEntryLabel.textColor = [JMTheme text];
+    [_sysEntry addSubview:_sysEntryLabel];
+
+    _sysEntrySub = [UILabel new];
+    _sysEntrySub.text = @"内存、存储、电池、热压力与实时网络";
+    _sysEntrySub.font = [UIFont systemFontOfSize:10 weight:UIFontWeightRegular];
+    _sysEntrySub.textColor = [JMTheme sub];
+    [_sysEntry addSubview:_sysEntrySub];
+
+    _sysEntry.userInteractionEnabled = YES;
+    [_sysEntry addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openSystem)]];
 
     _switch = [UISwitch new];
     _switch.onTintColor = [JMTheme ok];
@@ -79,8 +97,13 @@
     _statusTitle.frame = CGRectMake(16, 14, w - 100, 20);
     _statusSub.frame = CGRectMake(16, 36, w - 100, 50);
     _switch.frame = CGRectMake(w - 28 - 16 - 51, 22, 51, 31);
-    _tv.frame = CGRectMake(0, CGRectGetMaxY(_statusCard.frame) + 6, w,
-                           self.view.bounds.size.height - CGRectGetMaxY(_statusCard.frame) - 6);
+
+    _sysEntry.frame = CGRectMake(14, CGRectGetMaxY(_statusCard.frame) + 10, w - 28, 58);
+    _sysEntryLabel.frame = CGRectMake(18, 11, w - 80, 18);
+    _sysEntrySub.frame = CGRectMake(18, 31, w - 80, 14);
+
+    _tv.frame = CGRectMake(0, CGRectGetMaxY(_sysEntry.frame) + 6, w,
+                           self.view.bounds.size.height - CGRectGetMaxY(_sysEntry.frame) - 6);
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)c { [self reload]; }
 
@@ -128,6 +151,11 @@
         : @"开启后，被结束的受保护应用会被自动拉起。需要 root 助手（jmctl）。";
     [_tv reloadData];
 }
+- (void)openSystem {
+    JMSystemVC *vc = [JMSystemVC new];
+    [self.navigationController pushViewController:vc animated:YES];
+}
+
 - (void)toggleDaemon {
     _switch.enabled = NO;
     BOOL desired = _switch.on;
@@ -298,7 +326,8 @@
     JMCollector *c = [JMCollector shared];
     JMSystemInfo *s = c.system;
     _pillLabel.text = [NSString stringWithFormat:@"%@ · iOS %@ · %@",
-                       [JMFormat modelName:s.productType], s.systemVersion, s.jailbreakType];
+                       [JMFormat modelName:s.productType], s.systemVersion,
+                       [JMFormat jailbreakName:s.jailbreakType]];
     _rows = [NSMutableArray array];
     [_rows addObject:@{@"t":@"设备", @"v":[NSString stringWithFormat:@"%@ · %@ · %@",
                         [JMFormat modelName:s.productType], s.socName, s.productType],
@@ -361,8 +390,8 @@
     if (@available(iOS 13.0, *)) {
         UITabBarAppearance *ap = [UITabBarAppearance new];
         [ap configureWithDefaultBackground];
-        ap.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.28];
-        ap.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+        ap.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.55];
+        ap.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark];
         ap.shadowColor = [UIColor clearColor];
         self.tabBar.standardAppearance = ap;
         if (@available(iOS 15.0, *)) self.tabBar.scrollEdgeAppearance = ap;
@@ -394,24 +423,18 @@
 
     JMProtectVC *prot = [JMProtectVC new];
     UINavigationController *n5 = [[UINavigationController alloc] initWithRootViewController:prot];
-    prot.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"保护"
-        image:[UIImage systemImageNamed:@"lock.shield"] tag:4];
+    prot.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"更多"
+        image:[UIImage systemImageNamed:@"ellipsis.circle"] tag:4];
 
-    JMSystemVC *sys = [JMSystemVC new];
-    UINavigationController *n6 = [[UINavigationController alloc] initWithRootViewController:sys];
-    sys.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"系统"
-        image:[UIImage systemImageNamed:@"gearshape"] tag:5];
-
-    self.viewControllers = @[n1, n2, n3, n4, n5, n6];
+    self.viewControllers = @[n1, n2, n3, n4, n5];
     self.selectedIndex = 0;
 
     for (UINavigationController *n in self.viewControllers) {
         n.navigationBar.barStyle = UIBarStyleBlack;
         if (@available(iOS 13.0, *)) {
             UINavigationBarAppearance *ap = [UINavigationBarAppearance new];
-            [ap configureWithDefaultBackground];
-            ap.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.10];
-            ap.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+            /* 透明导航栏：让背板直接透到状态栏下面，不然顶部会有一条硬边 */
+            [ap configureWithTransparentBackground];
             ap.shadowColor = [UIColor clearColor];
             ap.titleTextAttributes = @{ NSForegroundColorAttributeName: [JMTheme text] };
             n.navigationBar.standardAppearance = ap;

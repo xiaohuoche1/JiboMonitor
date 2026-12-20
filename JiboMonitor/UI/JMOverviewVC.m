@@ -30,11 +30,25 @@
     self.view.backgroundColor = [JMTheme bg];
     [self buildBackdrop];
     [self buildUI];
+    /* 先把上次的数据画出来，别让人盯着“—”等采集 */
+    [self restoreCache];
     [self refresh];
+    /* 以前要等 3 秒定时器才第一次采集，所以进页面先空一拍；这里立刻拉一次 */
+    [self kickFetch];
+}
+
+- (void)kickFetch {
+    __weak typeof(self) weakSelf = self;
+    [[JMCollector shared] refreshFastAsync:^(JMCollector *c) {
+        typeof(self) s = weakSelf;
+        if (!s || !s.viewIfLoaded.window) return;
+        [s refresh];
+    }];
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self refresh];
+    [self kickFetch];
     /* 定时器只在页面可见时存在，后台不再每 3 秒拉一次全量数据 */
     if (!_timer) {
         _timer = [NSTimer scheduledTimerWithTimeInterval:3.0 target:self selector:@selector(tickFast) userInfo:nil repeats:YES];
@@ -61,6 +75,8 @@
     _scroll.alwaysBounceVertical = YES;
     _scroll.showsVerticalScrollIndicator = NO;
     _scroll.backgroundColor = [UIColor clearColor];
+    _scroll.contentInset = UIEdgeInsetsMake(0, 0, 96, 0);
+    _scroll.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 96, 0);
     [self.view addSubview:_scroll];
 
     /* Hero */
@@ -213,7 +229,7 @@
     JMSystemInfo *s = c.system;
     _heroSub.text = [NSString stringWithFormat:@"%@ · iOS %@ · %@",
                      [JMFormat modelName:s.productType],
-                     s.systemVersion, s.jailbreakType];
+                     s.systemVersion, [JMFormat jailbreakName:s.jailbreakType]];
 
     double memPct = s.mem.total ? (double)s.mem.used / s.mem.total : 0;
     double diskPct = s.disk.total ? (double)s.disk.used / s.disk.total : 0;
@@ -288,7 +304,72 @@
         _pileBar.barColor = [JMTheme accent];
     }
 
+    [self saveCache];
     /* 设备名 / 版本变化会让胶囊宽度变，重排一次不值几个钱 */
     [self.view setNeedsLayout];
+}
+
+#pragma mark - 冷启动缓存（先画旧数，采集回来再覆盖）
+
+- (NSString *)cacheKey { return @"jm.overview.cache.v1"; }
+
+- (void)saveCache {
+    if (!_heroSub.text.length) return;
+    NSMutableArray *rings = [NSMutableArray array];
+    for (JMRingView *r in @[_ringHeat, _ringMem, _ringDisk]) {
+        [rings addObject:@{ @"p": @(r.progress),
+                            @"t": r.centerTitle ?: @"",
+                            @"s": r.centerSub ?: @"" }];
+    }
+    NSMutableArray *tiles = [NSMutableArray array];
+    for (JMStatTile *t in _tiles) {
+        [tiles addObject:@{ @"v": t.valueLabel.text ?: @"",
+                            @"u": t.unitLabel.text ?: @"",
+                            @"n": t.noteLabel.text ?: @"",
+                            @"p": @(t.bar.progress) }];
+    }
+    NSDictionary *d = @{ @"pill": _heroSub.text,
+                         @"rings": rings,
+                         @"tiles": tiles,
+                         @"pt": _pileTitle.text ?: @"",
+                         @"pd": _pileDetail.text ?: @"",
+                         @"pp": @(_pileBar.progress),
+                         @"ts": @([[NSDate date] timeIntervalSince1970]) };
+    [[NSUserDefaults standardUserDefaults] setObject:d forKey:[self cacheKey]];
+}
+
+- (void)restoreCache {
+    NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:[self cacheKey]];
+    if (!d) return;
+    /* 超过一天就不拿旧数骗人了 */
+    if ([[NSDate date] timeIntervalSince1970] - [d[@"ts"] doubleValue] > 86400) return;
+
+    NSString *pill = d[@"pill"];
+    if (pill.length) _heroSub.text = pill;
+
+    NSArray *rings = d[@"rings"];
+    NSArray *rv = @[_ringHeat, _ringMem, _ringDisk];
+    for (NSUInteger i = 0; i < rings.count && i < rv.count; i++) {
+        NSDictionary *x = rings[i];
+        JMRingView *r = rv[i];
+        r.progress = [x[@"p"] doubleValue];
+        r.centerTitle = x[@"t"];
+        r.centerSub = x[@"s"];
+        r.ringColor = [JMTheme colorForPercent:r.progress * 100];
+    }
+
+    NSArray *tiles = d[@"tiles"];
+    for (NSUInteger i = 0; i < tiles.count && i < _tiles.count; i++) {
+        NSDictionary *x = tiles[i];
+        JMStatTile *t = _tiles[i];
+        t.valueLabel.text = x[@"v"];
+        t.unitLabel.text = x[@"u"];
+        t.noteLabel.text = x[@"n"];
+        t.bar.progress = [x[@"p"] doubleValue];
+    }
+
+    _pileTitle.text = d[@"pt"];
+    _pileDetail.text = d[@"pd"];
+    _pileBar.progress = [d[@"pp"] doubleValue];
 }
 @end
