@@ -1,0 +1,3 @@
+3fc6ab5a326a2f6797491e2c1b5dff21e115042e27698852ec11ba17ec4bc40a  JiboMonitor-1.2.3-test-roothide.deb
+0b3dc74ed6e1b3c724fcddc70f89699e9db1f729863451dd9dded60b7682d64c  JiboMonitor-1.2.3-test-rootless.deb
+2ac58bc65d617944da21c3b2572775e39c8d6129ad044f0535a57d0b5b65859c  JiboMonitor-1.2.3-source.tar.gz
