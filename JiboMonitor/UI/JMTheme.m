@@ -201,17 +201,51 @@
     [super layoutSubviews];
     CGRect b = self.bounds;
     CGFloat pad = 12;
+    CGFloat w = b.size.width, h = b.size.height;
+
     _iconBox.frame = CGRectMake(pad, pad, 26, 26);
     _iconLabel.frame = _iconBox.bounds;
-    _titleLabel.frame = CGRectMake(pad + 32, pad + 6, b.size.width - pad * 2 - 32, 15);
-    [_valueLabel sizeToFit];
-    CGFloat vw = MIN(b.size.width - pad * 2, _valueLabel.bounds.size.width);
-    _valueLabel.frame = CGRectMake(pad, pad + 34, vw, 28);
-    [_unitLabel sizeToFit];
-    _unitLabel.frame = CGRectMake(CGRectGetMaxX(_valueLabel.frame) + 4,
-                                  CGRectGetMaxY(_valueLabel.frame) - 15, 40, 14);
-    _noteLabel.frame = CGRectMake(pad, b.size.height - pad - 20, b.size.width - pad * 2, 13);
-    _bar.frame = CGRectMake(pad, b.size.height - pad - 4, b.size.width - pad * 2, 4);
+    _titleLabel.frame = CGRectMake(pad + 32, pad + 6, MAX(0, w - pad * 2 - 32), 15);
+
+    /* 注释和进度条自下而上定位，数值框由剩余空间撑出高度。
+       旧写法把数值框写死在 y=46、高 28（压到 74），注释又写死 y=h-32（96 高的卡里是 64），
+       两者重叠 10pt，于是「45」被「负载 2.73 / 2.96」盖住、「9」和「30.5M」叠在一起。 */
+    CGFloat barH = _bar.barHeight > 0 ? _bar.barHeight : 5;
+    CGFloat noteH = 13;
+    CGFloat barY = h - pad - barH;
+    CGFloat noteY = barY - 4 - noteH;
+    CGFloat valueY = pad + 34;
+    CGFloat valueMinH = 24;
+    if (noteY - 4 - valueY < valueMinH) valueY = MAX(pad + 24, noteY - 4 - valueMinH);
+    CGFloat valueH = MAX(valueMinH, noteY - 4 - valueY);
+
+    CGFloat maxW = MAX(0, w - pad * 2);
+    NSString *vText = _valueLabel.text ?: @"";
+    CGFloat vw = maxW;
+    if (vText.length) {
+        CGSize vs = [vText sizeWithAttributes:@{ NSFontAttributeName: _valueLabel.font }];
+        vw = MIN(maxW, ceil(vs.width) + 1);
+    }
+    _valueLabel.adjustsFontSizeToFitWidth = YES;
+    _valueLabel.minimumScaleFactor = 0.7;
+    _valueLabel.lineBreakMode = NSLineBreakByClipping;
+    _valueLabel.frame = CGRectMake(pad, valueY, vw, valueH);
+
+    NSString *uText = _unitLabel.text ?: @"";
+    _unitLabel.hidden = (uText.length == 0);
+    if (uText.length) {
+        [_unitLabel sizeToFit];
+        CGFloat uw = MIN(40, _unitLabel.bounds.size.width);
+        CGFloat ux = CGRectGetMaxX(_valueLabel.frame) + 3;
+        if (ux + uw > w - pad) ux = MAX(pad, w - pad - uw);
+        /* 单位贴着数值基线走，不能钻进下方注释区 */
+        CGFloat uy = MIN(CGRectGetMaxY(_valueLabel.frame) - 17, noteY - 15);
+        _unitLabel.frame = CGRectMake(ux, uy, uw, 14);
+    }
+
+    _noteLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    _noteLabel.frame = CGRectMake(pad, noteY, maxW, noteH);
+    _bar.frame = CGRectMake(pad, barY, maxW, barH);
 }
 @end
 

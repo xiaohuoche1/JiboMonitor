@@ -37,6 +37,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) CGFloat barHeight;
 @end
 
+/* 指标小卡统一高度：图标行 26 + 数值 28 + 注释 13 + 进度条 5 + 上下留白，96 会挤到重叠 */
+#define JM_STAT_TILE_HEIGHT 112.0
+
 /* 指标小卡 */
 @interface JMStatTile : UIControl
 @property (nonatomic, strong) UILabel *titleLabel;

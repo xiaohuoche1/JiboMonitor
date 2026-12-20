@@ -1,4 +1,4 @@
-name: Build JiboMonitor 1.0.5 UI freeze fix
+name: Build JiboMonitor 1.0.6 tile text overlap fix
 on:
   workflow_dispatch:
 permissions:
@@ -20,5 +20,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: JiboMonitor-1.0.5-test
+          name: JiboMonitor-1.0.6-test
           path: dist/

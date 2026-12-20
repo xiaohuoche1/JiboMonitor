@@ -136,7 +136,7 @@
     y += 210;
 
     CGFloat tileW = (w - 18 * 2 - 12) / 2.0;
-    CGFloat tileH = 96;
+    CGFloat tileH = JM_STAT_TILE_HEIGHT;
     for (NSUInteger i = 0; i < _tiles.count; i++) {
         NSUInteger row = i / 2, col = i % 2;
         JMStatTile *t = _tiles[i];

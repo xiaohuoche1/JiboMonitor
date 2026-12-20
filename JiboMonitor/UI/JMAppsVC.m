@@ -398,7 +398,7 @@
     }
     y += rs + 14;
 
-    CGFloat tw = (w - 36 - 12) / 2.0, th = 96;
+    CGFloat tw = (w - 36 - 12) / 2.0, th = JM_STAT_TILE_HEIGHT;
     for (NSUInteger i = 0; i < _tiles.count; i++) {
         JMStatTile *t = _tiles[i];
         t.frame = CGRectMake(18 + (i % 2) * (tw + 12), y + (i / 2) * (th + 12), tw, th);
