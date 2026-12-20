@@ -1,4 +1,5 @@
 #import "JMTheme.h"
+#import "JMLiquid.h"
 #import <math.h>
 
 @implementation JMTheme
@@ -139,7 +140,9 @@
 @end
 
 /* ================= 指标小卡 ================= */
-@implementation JMStatTile
+@implementation JMStatTile {
+    JMGlassView *_glass;
+}
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
         self.backgroundColor = [JMTheme card];
@@ -183,6 +186,19 @@
     }
     return self;
 }
+- (void)enableGlassWithTint:(UIColor *)tint {
+    if (_glass) return;
+    _glass = [[JMGlassView alloc] initWithRadius:18 tint:tint];
+    _glass.userInteractionEnabled = NO;
+    _glass.frame = self.bounds;
+    _glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self insertSubview:_glass atIndex:0];
+    self.backgroundColor = [UIColor clearColor];
+    self.layer.borderWidth = 0;
+    self.layer.cornerRadius = 18;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+}
+
 - (void)configureTitle:(NSString *)t icon:(NSString *)glyph color:(UIColor *)c {
     _titleLabel.text = t;
     _iconLabel.text = glyph;
@@ -200,6 +216,7 @@
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGRect b = self.bounds;
+    if (_glass) _glass.frame = b;
     CGFloat pad = 12;
     CGFloat w = b.size.width, h = b.size.height;
 

@@ -3,15 +3,19 @@
 #import "JMInventory.h"
 #import "JMAudit.h"
 #import "JMAppCell.h"
+#import "JMLiquid.h"
 
-/* ================= 概览 ================= */
+/* ================= 概览（液态玻璃版） ================= */
 @interface JMOverviewVC () {
     UIScrollView *_scroll;
+    JMLiquidBackdrop *_backdrop;
     UIView *_header;
     UILabel *_heroTitle, *_heroSub;
+    JMGlassView *_subPill;
     JMRingView *_ringHeat, *_ringMem, *_ringDisk;
+    NSMutableArray<JMGlassView *> *_ringGlasses;
     NSMutableArray<JMStatTile *> *_tiles;
-    UIView *_pileCard;
+    JMGlassView *_pileCard;
     UILabel *_pileTitle, *_pileDetail;
     JMBarView *_pileBar;
     NSTimer *_timer;
@@ -24,14 +28,14 @@
     [super viewDidLoad];
     self.title = @"概览";
     self.view.backgroundColor = [JMTheme bg];
+    [self buildBackdrop];
     [self buildUI];
     [self refresh];
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self refresh];
-    /* 定时器只在页面可见时存在：之前从 viewDidLoad 起就一直跑，
-       切到别的 Tab、甚至后台之后仍在每 3 秒请求一次全量刷新。 */
+    /* 定时器只在页面可见时存在，后台不再每 3 秒拉一次全量数据 */
     if (!_timer) {
         _timer = [NSTimer scheduledTimerWithTimeInterval:3.0 target:self selector:@selector(tickFast) userInfo:nil repeats:YES];
         _timer.tolerance = 0.5;
@@ -44,10 +48,19 @@
 }
 - (void)dealloc { [_timer invalidate]; }
 
+- (void)buildBackdrop {
+    _backdrop = [[JMLiquidBackdrop alloc] initWithFrame:CGRectZero
+                                                 accent:[JMTheme accent]
+                                              secondary:[JMTheme net]];
+    _backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:_backdrop atIndex:0];
+}
+
 - (void)buildUI {
     _scroll = [UIScrollView new];
     _scroll.alwaysBounceVertical = YES;
     _scroll.showsVerticalScrollIndicator = NO;
+    _scroll.backgroundColor = [UIColor clearColor];
     [self.view addSubview:_scroll];
 
     /* Hero */
@@ -56,23 +69,34 @@
     [_scroll addSubview:_header];
 
     _heroTitle = [UILabel new];
-    _heroTitle.text = @"季伯监控";
-    _heroTitle.font = [UIFont systemFontOfSize:27 weight:UIFontWeightHeavy];
-    _heroTitle.textColor = [JMTheme text];
+    _heroTitle.attributedText = [[NSAttributedString alloc] initWithString:@"季伯监控" attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:30 weight:UIFontWeightHeavy],
+        NSForegroundColorAttributeName: [JMTheme text],
+        NSKernAttributeName: @(0.8),
+    }];
     [_header addSubview:_heroTitle];
+
+    _subPill = [[JMGlassView alloc] initWithRadius:14 tint:[JMTheme accent]];
+    [_header addSubview:_subPill];
 
     _heroSub = [UILabel new];
     _heroSub.text = @"正在采集…";
-    _heroSub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    _heroSub.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
     _heroSub.textColor = [JMTheme sub];
-    _heroSub.numberOfLines = 2;
-    [_header addSubview:_heroSub];
+    _heroSub.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [_subPill addSubview:_heroSub];
 
-    /* 三个环 */
+    /* 三个环，各垫一块玻璃圆盘 */
+    _ringGlasses = [NSMutableArray array];
     _ringHeat = [JMRingView new];
     _ringMem = [JMRingView new];
     _ringDisk = [JMRingView new];
-    for (JMRingView *r in @[_ringHeat, _ringMem, _ringDisk]) [_header addSubview:r];
+    for (JMRingView *r in @[_ringHeat, _ringMem, _ringDisk]) {
+        JMGlassView *disc = [[JMGlassView alloc] initWithRadius:60 tint:[JMTheme accent]];
+        [_header addSubview:disc];
+        [_ringGlasses addObject:disc];
+        [_header addSubview:r];
+    }
     [_ringHeat setRingColor:[JMTheme heat]];
     [_ringMem setRingColor:[JMTheme mem]];
     [_ringDisk setRingColor:[JMTheme disk]];
@@ -90,14 +114,17 @@
     for (NSArray *s in spec) {
         JMStatTile *t = [JMStatTile new];
         [t configureTitle:s[0] icon:s[1] color:s[2]];
+        [t enableGlassWithTint:s[2]];
+        t.layer.shadowColor = [UIColor blackColor].CGColor;
+        t.layer.shadowOpacity = 0.18;
+        t.layer.shadowRadius = 12;
+        t.layer.shadowOffset = CGSizeMake(0, 6);
         [_scroll addSubview:t];
         [_tiles addObject:t];
     }
 
     /* 体检卡 */
-    _pileCard = [UIView new];
-    _pileCard.backgroundColor = [JMTheme card];
-    _pileCard.layer.cornerRadius = 18;
+    _pileCard = [[JMGlassView alloc] initWithRadius:20 tint:[JMTheme ok]];
     [_scroll addSubview:_pileCard];
 
     _pileTitle = [UILabel new];
@@ -121,34 +148,57 @@
     CGFloat w = self.view.bounds.size.width;
     CGFloat safeTop = self.view.safeAreaInsets.top;
     _scroll.frame = self.view.bounds;
-    CGFloat y = safeTop + 8;
+    _backdrop.frame = self.view.bounds;
 
-    _header.frame = CGRectMake(0, y, w, 210);
-    _heroTitle.frame = CGRectMake(18, 6, w - 36, 34);
-    _heroSub.frame = CGRectMake(18, 42, w - 36, 32);
+    /* 自适应：390 宽为基准，窄屏等比收，大屏克制放大 */
+    CGFloat s = MAX(0.90, MIN(1.10, w / 390.0));
+    CGFloat side = w >= 400 ? 20.0 : 18.0;
+    CGFloat y = safeTop + 10;
 
-    CGFloat ringS = (w - 36 - 24) / 3.0;
-    CGFloat cy = 86;
-    _ringHeat.frame = CGRectMake(18, cy, ringS, ringS);
-    _ringMem.frame = CGRectMake(18 + ringS + 12, cy, ringS, ringS);
-    _ringDisk.frame = CGRectMake(18 + (ringS + 12) * 2, cy, ringS, ringS);
-    for (JMRingView *r in @[_ringHeat, _ringMem, _ringDisk]) [r layoutSubviews];
-    y += 210;
+    _heroTitle.frame = CGRectMake(side, 4, w - side * 2, 38);
 
-    CGFloat tileW = (w - 18 * 2 - 12) / 2.0;
-    CGFloat tileH = JM_STAT_TILE_HEIGHT;
-    for (NSUInteger i = 0; i < _tiles.count; i++) {
-        NSUInteger row = i / 2, col = i % 2;
-        JMStatTile *t = _tiles[i];
-        t.frame = CGRectMake(18 + col * (tileW + 12), y + row * (tileH + 12), tileW, tileH);
+    CGSize ts = [_heroSub.text length]
+        ? [_heroSub.text sizeWithAttributes:@{ NSFontAttributeName: _heroSub.font }]
+        : CGSizeZero;
+    CGFloat pillW = MIN(w - side * 2, MAX(96, ceil(ts.width) + 26));
+    _subPill.frame = CGRectMake(side, 48, pillW, 28);
+    _heroSub.frame = CGRectMake(13, 6.5, pillW - 26, 15);
+
+    CGFloat ringS = MIN((w - side * 2 - 24) / 3.0, 118.0 * s);
+    CGFloat cy = 92;
+    CGFloat gap = (w - side * 2 - ringS * 3) / 2.0;
+    for (NSUInteger i = 0; i < 3; i++) {
+        CGFloat x = side + i * (ringS + gap);
+        JMGlassView *disc = _ringGlasses[i];
+        disc.frame = CGRectMake(x, cy, ringS, ringS);
+        disc.glassRadius = ringS / 2.0;
+        JMRingView *r = @[_ringHeat, _ringMem, _ringDisk][i];
+        r.frame = CGRectMake(x, cy, ringS, ringS);
+        [r layoutSubviews];
     }
-    y += ((_tiles.count + 1) / 2) * (tileH + 12) + 6;
+    _header.frame = CGRectMake(0, y, w, cy + ringS + 16);
+    y += _header.frame.size.height + 12;
 
-    _pileCard.frame = CGRectMake(18, y, w - 36, 92);
-    _pileTitle.frame = CGRectMake(16, 14, w - 68, 18);
-    _pileDetail.frame = CGRectMake(16, 36, w - 68, 32);
-    _pileBar.frame = CGRectMake(16, 72, w - 68, 8);
-    y += 92 + 24;
+    /* 指标格：≥360 双列，窄屏单列 */
+    BOOL twoCol = (w >= 360);
+    NSInteger cols = twoCol ? 2 : 1;
+    CGFloat tileGap = 12;
+    CGFloat tileW = twoCol ? (w - side * 2 - tileGap) / 2.0 : (w - side * 2);
+    CGFloat tileH = twoCol ? 108.0 * s : 104.0;
+    for (NSUInteger i = 0; i < _tiles.count; i++) {
+        NSUInteger row = i / (NSUInteger)cols, col = i % (NSUInteger)cols;
+        JMStatTile *t = _tiles[i];
+        t.frame = CGRectMake(side + col * (tileW + tileGap),
+                             y + row * (tileH + tileGap), tileW, tileH);
+    }
+    NSInteger rows = (NSInteger)((_tiles.count + (NSUInteger)cols - 1) / (NSUInteger)cols);
+    y += rows * (tileH + tileGap) - tileGap + 14;
+
+    _pileCard.frame = CGRectMake(side, y, w - side * 2, 96);
+    _pileTitle.frame = CGRectMake(16, 14, w - side * 2 - 32, 18);
+    _pileDetail.frame = CGRectMake(16, 36, w - side * 2 - 32, 32);
+    _pileBar.frame = CGRectMake(16, 74, w - side * 2 - 32, 8);
+    y += 96 + 28;
 
     _scroll.contentSize = CGSizeMake(w, y);
 }
@@ -185,12 +235,17 @@
     _ringDisk.centerSub = @"存储";
     _ringDisk.ringColor = [JMTheme colorForPercent:diskPct * 100];
 
+    /* 背景色晕跟着整机状态走：热了偏橙，内存吃满偏红，否则紫-青 */
+    UIColor *second = [JMTheme net];
+    if (s.thermalLevel >= 70) second = [JMTheme heat];
+    else if (memPct >= 0.85) second = [JMTheme danger];
+    [_backdrop setAccent:[JMTheme accent] secondary:second];
+
     double cpuPct = MIN(100.0, s.load1 / MAX(1, s.cpuCores) * 100.0);
     [_tiles[0] setValue:[NSString stringWithFormat:@"%.0f", cpuPct] unit:@"%"
                    note:[NSString stringWithFormat:@"负载 %.2f / %.2f", s.load1, s.load5]
                progress:cpuPct / 100.0];
 
-    /* 全机真实能耗：所有进程计费能耗之和 */
     double totalE = 0;
     for (JMProcInfo *p in c.procs) totalE += p.energyJoules;
     [_tiles[1] setValue:[NSString stringWithFormat:@"%.2f", totalE] unit:@"J"
@@ -233,5 +288,8 @@
         _pileBar.progress = 0;
         _pileBar.barColor = [JMTheme accent];
     }
+
+    /* 设备名 / 版本变化会让胶囊宽度变，重排一次不值几个钱 */
+    [self.view setNeedsLayout];
 }
 @end

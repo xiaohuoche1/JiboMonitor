@@ -38,7 +38,7 @@ def verify(path,scheme):
  fields=dict(l.split(':',1) for l in text.splitlines() if ':' in l and not l.startswith(' '))
  arch='iphoneos-arm64' if scheme=='rootless' else 'iphoneos-arm64e'
  assert fields['Architecture'].strip()==arch
- assert fields['Version'].strip()=='1.0.8'
+ assert fields['Version'].strip()=='1.1.0'
  assert controls['postinst'].mode==0o755
  script=ct.extractfile(controls['postinst']).read()
  assert b'chmod 4755' in script and b'.jibo-monitor-setuid' not in script
@@ -49,7 +49,7 @@ def verify(path,scheme):
  helper=prefix+'usr/bin/jibo-jmctl'
  def read(n):return dt.extractfile(data[n]).read()
  info=plistlib.loads(read(app+'Info.plist'))
- assert info['CFBundleShortVersionString']=='1.0.8'
+ assert info['CFBundleShortVersionString']=='1.1.0'
  for name in SIZES:assert sha(read(app+name))==sha((ROOT/'JiboMonitor'/name).read_bytes()),name
  assert data[helper].mode&0o111
  if scheme=='roothide':assert not any(k.startswith('var/jb/') for k in data)

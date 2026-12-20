@@ -50,6 +50,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) UILabel *iconLabel;
 @property (nonatomic, strong) JMBarView *bar;
 - (void)configureTitle:(NSString *)t icon:(NSString *)glyph color:(UIColor *)c;
+/* 换成液态玻璃底（概览页用），tint 决定玻璃里的那层色晕 */
+- (void)enableGlassWithTint:(nullable UIColor *)tint;
 - (void)setValue:(NSString *)v unit:(NSString *)u note:(NSString *)n progress:(double)p;
 @end
 
