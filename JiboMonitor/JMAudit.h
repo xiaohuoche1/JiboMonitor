@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "JMModel.h"
+#import "JMSysProc.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -39,6 +40,11 @@ typedef NS_ENUM(NSInteger, JMAnomalyKind) {
 @property (nonatomic, assign) BOOL killable;
 @property (nonatomic, assign) BOOL isProcess;    // 是否进程类（可杀）
 @property (nonatomic, copy)   NSString *metricText;
+/* 系统守护进程标注：是什么、能不能清 */
+@property (nonatomic, copy, nullable) NSString *procRole;    // 健康数据守护
+@property (nonatomic, copy, nullable) NSString *cleanHint;   // 不能清理 · …
+@property (nonatomic, assign) JMCleanLevel cleanLevel;
+@property (nonatomic, assign) BOOL systemDaemon;
 @end
 
 @interface JMScanReport : NSObject

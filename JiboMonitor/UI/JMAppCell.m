@@ -123,6 +123,12 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
         _subLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
         [self.contentView addSubview:_subLabel];
 
+        _hintLabel = [UILabel new];
+        _hintLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
+        _hintLabel.textColor = [JMTheme sub];
+        _hintLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [self.contentView addSubview:_hintLabel];
+
         _metricLabel = [UILabel new];
         _metricLabel.font = [JMTheme font:17 weight:UIFontWeightBold];
         _metricLabel.textColor = [JMTheme text];
@@ -150,6 +156,8 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
 
 - (void)configureWithApp:(JMAppInfo *)app sort:(JMSortKey)key rank:(NSInteger)rank {
     _badgeView.image = nil;
+    _hintLabel.text = nil;
+    _hintLabel.hidden = YES;
     _rankLabel.text = rank > 0 ? [NSString stringWithFormat:@"%ld", (long)rank] : @"";
     [self setIcon:app.icon fallback:app.displayName color:[JMFormat colorForKey:app.bundleId]];
     _nameLabel.text = app.displayName;
@@ -183,12 +191,24 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
     _badgeView.image = nil;
     _rankLabel.text = @"";
     [self setIcon:a.icon fallback:a.title color:[self colorForSeverity:a.severity]];
-    _nameLabel.text = a.title;
-    _subLabel.text = [NSString stringWithFormat:@"%@ · %@", a.metricText ?: @"", a.detail ?: @""];
+    if (a.procRole.length) {
+        /* 系统守护进程：名字后面直接跟中文角色，另起一行写清理结论 */
+        _nameLabel.text = [NSString stringWithFormat:@"%@ · %@", a.title, a.procRole];
+        _subLabel.text = a.detail ?: @"";
+        _hintLabel.text = a.cleanHint ?: @"";
+        _hintLabel.textColor = [self colorForClean:a.cleanLevel];
+        _hintLabel.hidden = (_hintLabel.text.length == 0);
+    } else {
+        _nameLabel.text = a.title;
+        _subLabel.text = [NSString stringWithFormat:@"%@ · %@", a.metricText ?: @"", a.detail ?: @""];
+        _hintLabel.text = a.cleanHint ?: @"";
+        _hintLabel.textColor = [self colorForClean:a.cleanLevel];
+        _hintLabel.hidden = (_hintLabel.text.length == 0);
+    }
     _metricLabel.text = a.severity == JMSeverityCritical ? @"严重" :
                         (a.severity == JMSeverityWarn ? @"警告" : @"提示");
     _metricLabel.textColor = [self colorForSeverity:a.severity];
-    _metricUnit.text = @"";
+    _metricUnit.text = a.systemDaemon ? @"系统" : @"";
     _bar.barColor = _metricLabel.textColor;
     _bar.progress = a.score / 100.0;
     _dot.backgroundColor = [self colorForSeverity:a.severity];
@@ -201,6 +221,14 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
     if (s == JMSeverityCritical) return [JMTheme danger];
     if (s == JMSeverityWarn) return [JMTheme heat];
     return [JMTheme accent];
+}
+- (UIColor *)colorForClean:(JMCleanLevel)l {
+    switch (l) {
+        case JMCleanNever:     return [JMTheme sub];
+        case JMCleanCaution:   return [JMTheme battery];
+        case JMCleanSafe:      return [JMTheme ok];
+        default:               return [JMTheme sub];
+    }
 }
 
 - (void)setIcon:(UIImage *)img fallback:(NSString *)text color:(UIColor *)c {
@@ -229,9 +257,19 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
     CGFloat tx = CGRectGetMaxX(_iconView.frame) + 10;
     _rankLabel.frame = CGRectMake(tx, 0, 0, 0);
     _rankLabel.hidden = YES;
-    _nameLabel.frame = CGRectMake(tx, b.size.height / 2 - 19, b.size.width - tx - mw - pad - 6, 18);
-    _subLabel.frame = CGRectMake(tx, b.size.height / 2 + 1, b.size.width - tx - mw - pad - 6, 13);
-    _bar.frame = CGRectMake(tx, b.size.height / 2 + 17, MIN(120, b.size.width - tx - pad - mw), 4);
+    CGFloat mid = b.size.height / 2;
+    CGFloat tW = b.size.width - tx - mw - pad - 6;
+    if (_hintLabel.text.length && !_hintLabel.hidden) {
+        _nameLabel.frame = CGRectMake(tx, mid - 30, tW, 18);
+        _subLabel.frame = CGRectMake(tx, mid - 10, tW, 13);
+        _hintLabel.frame = CGRectMake(tx, mid + 6, tW, 13);
+        _bar.frame = CGRectMake(tx, mid + 24, MIN(120, b.size.width - tx - pad - mw), 4);
+    } else {
+        _hintLabel.frame = CGRectZero;
+        _nameLabel.frame = CGRectMake(tx, mid - 19, tW, 18);
+        _subLabel.frame = CGRectMake(tx, mid + 1, tW, 13);
+        _bar.frame = CGRectMake(tx, mid + 17, MIN(120, b.size.width - tx - pad - mw), 4);
+    }
     _metricLabel.frame = CGRectMake(b.size.width - pad - mw, b.size.height / 2 - 20, mw, 22);
     _metricUnit.frame = CGRectMake(b.size.width - pad - mw, b.size.height / 2 + 1, mw, 12);
     _badgeView.frame = CGRectMake(b.size.width - pad - 16, 8, 14, 14);

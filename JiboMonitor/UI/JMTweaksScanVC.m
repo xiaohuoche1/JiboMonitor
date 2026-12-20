@@ -271,7 +271,7 @@
     _tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _tv.backgroundColor = [UIColor clearColor];
     _tv.separatorStyle = UITableViewCellSeparatorStyleNone;
-    _tv.rowHeight = 78;
+    _tv.rowHeight = 92;
     _tv.dataSource = self;
     _tv.delegate = self;
     _tv.scrollEnabled = NO;
@@ -282,7 +282,7 @@
     _heroHint.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightRegular];
     _heroHint.textColor = [JMTheme sub];
     _heroHint.numberOfLines = 3;
-    _heroHint.text = @"左滑某条异常可直接结束对应进程；受保护的应用会跳过。";
+    _heroHint.text = @"左滑可结束第三方进程；标「系统」的是系统服务，只做说明、不能结束。";
     [_scroll addSubview:_heroHint];
 
     [self reload];
@@ -309,7 +309,7 @@
     _seg.frame = CGRectMake(14, y, w - 28, 32);
     y += 32 + 8;
 
-    _tv.frame = CGRectMake(0, y, w, MAX(1, _filtered.count) * 78);
+    _tv.frame = CGRectMake(0, y, w, MAX(1, _filtered.count) * 92);
     y += _tv.frame.size.height + 8;
     _heroHint.frame = CGRectMake(18, y, w - 36, 34);
     y += 40;
@@ -376,9 +376,9 @@
         ? [matched subarrayWithRange:NSMakeRange(0, MAX_SCAN_ROWS)]
         : matched;
     _heroHint.text = matched.count > MAX_SCAN_ROWS
-        ? [NSString stringWithFormat:@"共 %lu 条，列表只显示最严重的前 %lu 条；左滑可直接结束对应进程。",
+        ? [NSString stringWithFormat:@"共 %lu 条，列表只显示最严重的前 %lu 条；左滑可结束第三方进程。",
              (unsigned long)matched.count, (unsigned long)MAX_SCAN_ROWS]
-        : @"左滑某条异常可直接结束对应进程；受保护的应用会跳过。";
+        : @"左滑可结束第三方进程；标「系统」的是系统服务，只做说明、不能结束。";
     [_tv reloadData];
     [self viewDidLayoutSubviews];
 }

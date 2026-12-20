@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) UIImageView *badgeView;
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *subLabel;
+@property (nonatomic, strong) UILabel *hintLabel;   /* 系统进程：能不能清 */
 @property (nonatomic, strong) UILabel *metricLabel;
 @property (nonatomic, strong) UILabel *metricUnit;
 @property (nonatomic, strong) JMBarView *bar;
@@ -19,6 +20,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)configureWithApp:(JMAppInfo *)app sort:(JMSortKey)key rank:(NSInteger)rank;
 - (void)configureWithAnomaly:(JMAnomaly *)a;
 - (UIColor *)colorForSeverity:(JMSeverity)s;
+- (UIColor *)colorForClean:(JMCleanLevel)l;
 - (void)setIcon:(nullable UIImage *)img fallback:(nullable NSString *)text color:(UIColor *)c;
 @end
 

@@ -15,6 +15,7 @@ JiboMonitor_FILES := \
     JiboMonitor/JMCollector.m \
     JiboMonitor/JMInventory.m \
     JiboMonitor/JMAudit.m \
+    JiboMonitor/JMSysProc.m \
     JiboMonitor/UI/JMTheme.m \
     JiboMonitor/UI/JMAppCell.m \
     JiboMonitor/UI/JMOverviewVC.m \

@@ -16,6 +16,17 @@ extern char **environ;
 @implementation JMAnomaly
 @end
 
+/* 系统守护进程的异常：标出它是什么、能不能清，并且不允许从 UI 结束 */
+static void JMAnnotateDaemon(JMAnomaly *a, JMSysProcInfo *sp) {
+    if (!sp) return;
+    a.systemDaemon = YES;
+    a.procRole = sp.cnName;
+    a.cleanHint = sp.cleanHint;
+    a.cleanLevel = sp.level;
+    a.killable = NO;
+    a.isProcess = NO;
+}
+
 @implementation JMScanReport
 - (NSString *)plainSummary {
     NSMutableString *s = [NSMutableString string];
@@ -26,7 +37,9 @@ extern char **environ;
     for (JMAnomaly *a in _anomalies) {
         NSString *tag = a.severity == JMSeverityCritical ? @"【严重】" :
                         (a.severity == JMSeverityWarn ? @"【警告】" : @"【提示】");
-        [s appendFormat:@"%@%@\n  %@\n  建议：%@\n", tag, a.title, a.detail, a.suggestion];
+        [s appendFormat:@"%@%@\n  %@\n", tag, a.title, a.detail];
+        if (a.cleanHint.length) [s appendFormat:@"  清理：%@\n", a.cleanHint];
+        [s appendFormat:@"  建议：%@\n", a.suggestion];
     }
     return s;
 }
@@ -109,10 +122,17 @@ extern char **environ;
     NSMutableDictionary<NSNumber *, JMAppInfo *> *appByPid = [NSMutableDictionary new];
     for (JMAppInfo *a in apps) if (a.pid > 0) appByPid[@(a.pid)] = a;
 
+    /* 全机计费能耗，用来算每个进程的占比（别拿绝对焦耳数吓人） */
+    double totalEnergyJ = 0;
+    NSMutableArray<JMProcInfo *> *daemonProcs = [NSMutableArray array];
+    for (JMProcInfo *p in procs) if (p.hasEnergy) totalEnergyJ += p.energyJoules;
+
     /* --- 逐进程 --- */
     for (JMProcInfo *p in procs) {
         JMAppInfo *owner = appByPid[@(p.pid)];
         NSString *disp = owner.displayName.length ? owner.displayName : p.name;
+        JMSysProcInfo *sp = owner ? nil : [JMSysProcTable infoForName:p.name];
+        NSUInteger markIdx = list.count;
 
         /* 1. CPU 长期满载 */
         NSArray *ch = _cpuHist[@(p.pid)];
@@ -177,6 +197,10 @@ extern char **environ;
 
         /* 4. 真实能耗异常 */
         if (p.hasEnergy && p.energyJoules > 0.2) {
+            if (sp) {
+                /* 系统守护进程单独汇总：它们是常驻，不该跟第三方抢「严重」名额 */
+                [daemonProcs addObject:p];
+            } else {
             JMAnomaly *a = [JMAnomaly new];
             a.kind = JMAnomalyEnergyDrain;
             a.severity = p.energyJoules > 2.0 ? JMSeverityCritical : JMSeverityWarn;
@@ -190,10 +214,11 @@ extern char **environ;
             a.isProcess = YES; a.icon = owner.icon;
             a.metricText = [NSString stringWithFormat:@"%.2f J", p.energyJoules];
             [list addObject:a];
+            }
         }
 
-        /* 5. 僵尸 / 孤儿 */
-        if (p.ppid == 1 && p.isApp == NO && [p.owner isEqualToString:@"root"] &&
+        /* 5. 僵尸 / 孤儿（守护进程不算孤儿，别建议人杀） */
+        if (!sp && p.ppid == 1 && p.isApp == NO && [p.owner isEqualToString:@"root"] &&
             p.cpuPercent < 0.5 && p.memPhys < 8ull * 1024 * 1024 && p.uptime > 60) {
             JMAnomaly *a = [JMAnomaly new];
             a.kind = JMAnomalyZombie;
@@ -207,6 +232,63 @@ extern char **environ;
             a.killable = p.pid != getpid();
             a.isProcess = YES;
             a.metricText = [NSString stringWithFormat:@"PID %d", p.pid];
+            [list addObject:a];
+        }
+
+        /* 本进程刚产生的异常：若是系统守护进程，统一标注作用与清理结论 */
+        if (sp && list.count > markIdx) {
+            for (NSUInteger i = markIdx; i < list.count; i++) JMAnnotateDaemon(list[i], sp);
+        }
+    }
+
+    /* 4b. 系统守护进程汇总：逐个标出「是什么 / 能不能清」，但只列耗能最高的前 12 个，
+           其余合成一条。旧版把它们按绝对值判成「严重」，一屏红字全是系统常驻。 */
+    if (daemonProcs.count) {
+        [daemonProcs sortUsingComparator:^NSComparisonResult(JMProcInfo *x, JMProcInfo *y) {
+            if (x.energyJoules == y.energyJoules) return NSOrderedSame;
+            return x.energyJoules > y.energyJoules ? NSOrderedAscending : NSOrderedDescending;
+        }];
+        static const NSUInteger kTopDaemonRows = 12;
+        NSUInteger shown = MIN(kTopDaemonRows, daemonProcs.count);
+        double restJ = 0;
+        NSUInteger restN = 0;
+        for (NSUInteger i = 0; i < daemonProcs.count; i++) {
+            JMProcInfo *p = daemonProcs[i];
+            JMSysProcInfo *sp = [JMSysProcTable infoForName:p.name];
+            if (!sp) continue;
+            if (i >= shown) { restJ += p.energyJoules; restN++; continue; }
+            JMAnomaly *a = [JMAnomaly new];
+            a.kind = JMAnomalyEnergyDrain;
+            a.severity = JMSeverityInfo;
+            a.title = [NSString stringWithFormat:@"%@（%@）", p.name, sp.cnName];
+            a.detail = [NSString stringWithFormat:@"%@ · 内核计费 %.2f J，占全机 %.1f%%",
+                        sp.purpose, p.energyJoules,
+                        totalEnergyJ > 0 ? p.energyJoules / totalEnergyJ * 100.0 : 0];
+            a.suggestion = sp.advice;
+            a.pid = p.pid;
+            a.score = totalEnergyJ > 0 ? MIN(100.0, p.energyJoules / totalEnergyJ * 100.0) : 0;
+            a.metricText = [NSString stringWithFormat:@"%.2f J", p.energyJoules];
+            JMAnnotateDaemon(a, sp);
+            [list addObject:a];
+        }
+        if (restN > 0) {
+            JMSysProcInfo *fake = [JMSysProcInfo new];
+            fake.name = @"";
+            fake.cnName = @"系统服务";
+            fake.purpose = @"其余 launchd 常驻服务";
+            fake.level = JMCleanNever;
+            fake.cleanHint = @"不能清理 · 系统常驻，结束会立刻重生";
+            fake.advice = @"这些不在可清理范围，不用处理";
+            JMAnomaly *a = [JMAnomaly new];
+            a.kind = JMAnomalyEnergyDrain;
+            a.severity = JMSeverityInfo;
+            a.title = [NSString stringWithFormat:@"其余 %lu 个系统服务", (unsigned long)restN];
+            a.detail = [NSString stringWithFormat:@"合计 %.1f J，占全机 %.1f%%，均为常驻服务",
+                        restJ, totalEnergyJ > 0 ? restJ / totalEnergyJ * 100.0 : 0];
+            a.suggestion = fake.advice;
+            a.score = totalEnergyJ > 0 ? MIN(100.0, restJ / totalEnergyJ * 100.0) : 0;
+            a.metricText = [NSString stringWithFormat:@"%.1f J", restJ];
+            JMAnnotateDaemon(a, fake);
             [list addObject:a];
         }
     }
@@ -360,6 +442,7 @@ extern char **environ;
     NSUInteger crit = 0, warn = 0;
     double penalty = 0;
     for (JMAnomaly *a in list) {
+        if (a.systemDaemon) continue;   /* 系统常驻不是异常，别扣健康分 */
         if (a.severity == JMSeverityCritical) { crit++; penalty += 9; }
         else if (a.severity == JMSeverityWarn) { warn++; penalty += 3.5; }
         else penalty += 1;
