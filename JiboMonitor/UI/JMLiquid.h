@@ -18,4 +18,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setAccent:(UIColor *)accent secondary:(UIColor *)secondary;
 @end
 
+/* 给任意控制器铺背板：插到最底层、随父视图自适应 */
+UIView *JMInstallBackdrop(UIView *host, UIColor *accent, UIColor *secondary);
+
+/* 往父视图里加一块玻璃，返回它自己（frame 由调用方摆） */
+JMGlassView *JMAddGlass(UIView *parent, CGFloat radius, UIColor *tint);
+
 NS_ASSUME_NONNULL_END

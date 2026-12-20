@@ -3,9 +3,12 @@
 #import "JMInventory.h"
 #import "JMAudit.h"
 #import "JMAppCell.h"
+#import "JMLiquid.h"
 
 #pragma mark - 插件 Cell
-@interface JMTweakCell : UITableViewCell
+@interface JMTweakCell : UITableViewCell {
+    JMGlassView *_glassBack;
+}
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UILabel *subLabel;
@@ -21,10 +24,8 @@
         self.backgroundColor = [UIColor clearColor];
         self.contentView.backgroundColor = [UIColor clearColor];
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        UIView *bg = [UIView new];
-        bg.backgroundColor = [JMTheme card];
-        bg.layer.cornerRadius = 14;
-        self.backgroundView = bg;
+        _glassBack = [[JMGlassView alloc] initWithRadius:18 tint:nil];
+        self.backgroundView = _glassBack;
 
         _iconView = [UIImageView new];
         _iconView.layer.cornerRadius = 11;
@@ -78,15 +79,17 @@
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGRect b = self.contentView.bounds;
-    CGFloat pad = 12;
+    _glassBack.frame = CGRectInset(self.bounds, 10, 3.5);
+    CGFloat pad = 22;
     _iconView.frame = CGRectMake(pad, (b.size.height - 44) / 2, 44, 44);
+    _iconView.layer.cornerRadius = 12;
     CGFloat tx = pad + 44 + 10;
-    CGFloat rx = b.size.width - pad - 68;
-    _nameLabel.frame = CGRectMake(tx, 12, rx - tx - 4, 18);
+    CGFloat rx = b.size.width - pad - 72;
+    _nameLabel.frame = CGRectMake(tx, 11, rx - tx - 4, 19);
     _subLabel.frame = CGRectMake(tx, 31, rx - tx - 4, 13);
     _filterLabel.frame = CGRectMake(tx, 46, rx - tx - 4, 12);
-    _sizeLabel.frame = CGRectMake(b.size.width - pad - 68, 16, 68, 20);
-    _sizeUnit.frame = CGRectMake(b.size.width - pad - 68, 36, 68, 12);
+    _sizeLabel.frame = CGRectMake(b.size.width - pad - 72, 15, 72, 21);
+    _sizeUnit.frame = CGRectMake(b.size.width - pad - 72, 37, 72, 12);
 }
 @end
 
@@ -98,6 +101,11 @@
     UILabel *_sumTitle, *_sumSub;
     JMBarView *_sumBar;
     UISegmentedControl *_seg;
+    UILabel *_heroLabel;
+    UIView *_pillBox;
+    UILabel *_pillLabel;
+    UILabel *_statNum[3];
+    UILabel *_statKey[3];
 }
 @end
 
@@ -106,11 +114,38 @@
     [super viewDidLoad];
     self.title = @"插件";
     self.view.backgroundColor = [JMTheme bg];
+    JMInstallBackdrop(self.view, [JMTheme net], [JMTheme accent]);
 
-    _summary = [UIView new];
-    _summary.backgroundColor = [JMTheme card];
-    _summary.layer.cornerRadius = 18;
-    [self.view addSubview:_summary];
+    _heroLabel = [UILabel new];
+    _heroLabel.text = @"已装插件";
+    _heroLabel.font = [JMTheme font:26 weight:UIFontWeightHeavy];
+    _heroLabel.textColor = [JMTheme text];
+    [self.view addSubview:_heroLabel];
+
+    _pillBox = [UIView new];
+    _pillBox.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.07];
+    _pillBox.layer.cornerRadius = 12;
+    _pillBox.layer.borderWidth = 0.7;
+    _pillBox.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12].CGColor;
+    [self.view addSubview:_pillBox];
+
+    _pillLabel = [UILabel new];
+    _pillLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
+    _pillLabel.textColor = [JMTheme sub];
+    _pillLabel.textAlignment = NSTextAlignmentCenter;
+    [_pillBox addSubview:_pillLabel];
+
+    _summary = JMAddGlass(self.view, 20, nil);
+    for (int i = 0; i < 3; i++) {
+        _statNum[i] = [UILabel new];
+        _statNum[i].font = [JMTheme font:19 weight:UIFontWeightBold];
+        _statNum[i].textColor = [JMTheme text];
+        [_summary addSubview:_statNum[i]];
+        _statKey[i] = [UILabel new];
+        _statKey[i].font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightMedium];
+        _statKey[i].textColor = [JMTheme sub];
+        [_summary addSubview:_statKey[i]];
+    }
 
     _sumTitle = [UILabel new];
     _sumTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
@@ -130,7 +165,7 @@
     _tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _tv.backgroundColor = [UIColor clearColor];
     _tv.separatorStyle = UITableViewCellSeparatorStyleNone;
-    _tv.rowHeight = 74;
+    _tv.rowHeight = 78;
     _tv.dataSource = self;
     _tv.delegate = self;
     [_tv registerClass:[JMTweakCell class] forCellReuseIdentifier:@"tweak"];
@@ -145,24 +180,41 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
-    CGFloat y = self.view.safeAreaInsets.top + 8;
-    _summary.frame = CGRectMake(14, y, w - 28, 96);
-    _sumTitle.frame = CGRectMake(16, 14, w - 60, 20);
-    _sumSub.frame = CGRectMake(16, 36, w - 60, 30);
-    _sumBar.frame = CGRectMake(16, 74, w - 60, 8);
-    _tv.frame = CGRectMake(0, CGRectGetMaxY(_summary.frame) + 8, w,
-                           self.view.bounds.size.height - CGRectGetMaxY(_summary.frame) - 8);
+    CGFloat y = self.view.safeAreaInsets.top + 2;
+    _heroLabel.frame = CGRectMake(22, y, w - 44, 34);
+    _heroLabel.font = [JMTheme font:(w >= 400 ? 27 : 26) weight:UIFontWeightHeavy];
+    CGFloat pw = MIN(w - 44, [_pillLabel sizeThatFits:CGSizeMake(w - 80, 24)].width + 26);
+    _pillBox.frame = CGRectMake(22, y + 40, pw, 24);
+    _pillLabel.frame = CGRectMake(13, 0, pw - 26, 24);
+    y += 40 + 24 + 12;
+
+    _summary.frame = CGRectMake(14, y, w - 28, 74);
+    CGFloat colW = (w - 28) / 3.0;
+    for (int i = 0; i < 3; i++) {
+        _statNum[i].frame = CGRectMake(14 + i * colW + 12, 14, colW - 20, 24);
+        _statKey[i].frame = CGRectMake(14 + i * colW + 12, 41, colW - 20, 14);
+    }
+    _sumBar.hidden = YES;
+    y += 74 + 10;
+    _tv.frame = CGRectMake(0, y, w, self.view.bounds.size.height - y);
 }
 
 - (void)reload {
     _data = [JMCollector shared].tweaks;
     uint64_t total = 0;
     for (JMTweakInfo *t in _data) total += t.dylibSize;
-    _sumTitle.text = [NSString stringWithFormat:total ? @"%lu 个插件 · 共 %@" : @"%lu 个插件",
-                      (unsigned long)_data.count, [JMFormat bytesShort:total]];
-    _sumSub.text = @"体积为 dylib 实测大小；点开可见注入目标与安装体积";
-    _sumBar.progress = MIN(1.0, _data.count / 60.0);
-    _sumBar.barColor = [JMTheme net];
+    uint64_t maxSize = 0;
+    for (JMTweakInfo *t in _data) maxSize = MAX(maxSize, t.dylibSize);
+    _statNum[0].text = [NSString stringWithFormat:@"%lu", (unsigned long)_data.count];
+    _statKey[0].text = @"插件数";
+    _statNum[1].text = [JMFormat bytesShort:total];
+    _statKey[1].text = @"dylib 合计";
+    _statNum[2].text = [JMFormat bytesShort:maxSize];
+    _statKey[2].text = @"最大单包";
+    _pillLabel.text = [NSString stringWithFormat:@"%lu 个 · 合计 %@ · 点开看注入目标",
+                       (unsigned long)_data.count, [JMFormat bytesShort:total]];
+    _sumTitle.text = nil;
+    _sumSub.text = nil;
     [_tv reloadData];
 }
 
@@ -203,6 +255,7 @@
     UIProgressView *_prog;
     UILabel *_progLabel;
     NSUInteger _matchedCount;
+    JMGlassView *_segGlass;
 }
 @end
 
@@ -211,15 +264,13 @@
     [super viewDidLoad];
     self.title = @"体检";
     self.view.backgroundColor = [JMTheme bg];
+    JMInstallBackdrop(self.view, [JMTheme danger], [JMTheme net]);
 
     _scroll = [UIScrollView new];
     _scroll.alwaysBounceVertical = YES;
     [self.view addSubview:_scroll];
 
-    _hero = [UIView new];
-    _hero.backgroundColor = [JMTheme card];
-    _hero.layer.cornerRadius = 20;
-    [_scroll addSubview:_hero];
+    _hero = JMAddGlass(_scroll, 22, nil);
 
     _ring = [JMRingView new];
     _ring.lineWidth = 11;
@@ -242,11 +293,13 @@
     [_hero addSubview:_heroSub];
 
     _scanBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_scanBtn setTitle:@"⚡ 一键扫描" forState:UIControlStateNormal];
-    [_scanBtn setTitleColor:[UIColor blackColor] forState:UIControlStateNormal];
-    _scanBtn.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightHeavy];
-    _scanBtn.backgroundColor = [JMTheme accent];
-    _scanBtn.layer.cornerRadius = 14;
+    [_scanBtn setTitle:@"一键扫描" forState:UIControlStateNormal];
+    [_scanBtn setTitleColor:[JMTheme accent] forState:UIControlStateNormal];
+    _scanBtn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+    _scanBtn.backgroundColor = [[JMTheme accent] colorWithAlphaComponent:0.12];
+    _scanBtn.layer.cornerRadius = 22;
+    _scanBtn.layer.borderWidth = 0.9;
+    _scanBtn.layer.borderColor = [[JMTheme accent] colorWithAlphaComponent:0.55].CGColor;
     [_scanBtn addTarget:self action:@selector(doScan) forControlEvents:UIControlEventTouchUpInside];
     [_scroll addSubview:_scanBtn];
 
@@ -264,7 +317,8 @@
 
     _seg = [[UISegmentedControl alloc] initWithItems:@[@"全部", @"严重", @"警告", @"提示", @"可清理"]];
     _seg.selectedSegmentIndex = 0;
-    if (@available(iOS 13.0, *)) _seg.selectedSegmentTintColor = [JMTheme accent];
+    if (@available(iOS 13.0, *)) _seg.selectedSegmentTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.16];
+    _seg.backgroundColor = [UIColor clearColor];
     [_seg setTitleTextAttributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightMedium],
                                     NSForegroundColorAttributeName: [JMTheme sub] }
                         forState:UIControlStateNormal];
@@ -272,12 +326,13 @@
                                     NSForegroundColorAttributeName: [UIColor blackColor] }
                         forState:UIControlStateSelected];
     [_seg addTarget:self action:@selector(filterChanged) forControlEvents:UIControlEventValueChanged];
-    [_scroll addSubview:_seg];
+    _segGlass = JMAddGlass(_scroll, 17, nil);
+    [_segGlass addSubview:_seg];
 
     _tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _tv.backgroundColor = [UIColor clearColor];
     _tv.separatorStyle = UITableViewCellSeparatorStyleNone;
-    _tv.rowHeight = 92;
+    _tv.rowHeight = 96;
     _tv.dataSource = self;
     _tv.delegate = self;
     _tv.scrollEnabled = NO;
@@ -300,25 +355,26 @@
     _scroll.frame = self.view.bounds;
     CGFloat y = self.view.safeAreaInsets.top + 8;
 
-    _hero.frame = CGRectMake(14, y, w - 28, 172);
-    _ring.frame = CGRectMake(16, 22, 108, 108);
+    _hero.frame = CGRectMake(14, y, w - 28, 150);
+    _ring.frame = CGRectMake(16, 25, 100, 100);
     [_ring layoutSubviews];
-    _heroTitle.frame = CGRectMake(140, 26, w - 28 - 160, 22);
-    _heroSub.frame = CGRectMake(140, 50, w - 28 - 160, 56);
-    y += 172 + 10;
+    _heroTitle.frame = CGRectMake(132, 28, w - 28 - 152, 22);
+    _heroSub.frame = CGRectMake(132, 52, w - 28 - 152, 62);
+    y += 150 + 10;
 
-    _scanBtn.frame = CGRectMake(14, y, w - 28, 52);
-    y += 52 + 8;
+    _scanBtn.frame = CGRectMake(14, y, w - 28, 46);
+    y += 46 + 8;
     BOOL scanning = _scanning;
     _prog.hidden = !scanning;
     _progLabel.hidden = !scanning;
     _prog.frame = CGRectMake(20, y, w - 40, 3);
     _progLabel.frame = CGRectMake(20, y + 5, w - 40, 14);
     y += scanning ? 24 : 6;
-    _seg.frame = CGRectMake(14, y, w - 28, 32);
-    y += 32 + 8;
+    _segGlass.frame = CGRectMake(14, y, w - 28, 38);
+    _seg.frame = CGRectMake(3, 3, w - 34, 32);
+    y += 38 + 8;
 
-    _tv.frame = CGRectMake(0, y, w, MAX(1, _filtered.count) * 92);
+    _tv.frame = CGRectMake(0, y, w, MAX(1, _filtered.count) * 96);
     y += _tv.frame.size.height + 8;
     _heroHint.frame = CGRectMake(18, y, w - 36, 34);
     y += 40;

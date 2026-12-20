@@ -128,3 +128,18 @@ static CAGradientLayer *JMRadialBlob(UIColor *c) {
     _blobC.frame = CGRectMake(w * 0.02, h * 0.68, d3, d3);
 }
 @end
+
+UIView *JMInstallBackdrop(UIView *host, UIColor *accent, UIColor *secondary) {
+    JMLiquidBackdrop *bd = [[JMLiquidBackdrop alloc] initWithFrame:host.bounds
+                                                            accent:accent
+                                                         secondary:secondary];
+    bd.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [host insertSubview:bd atIndex:0];
+    return bd;
+}
+
+JMGlassView *JMAddGlass(UIView *parent, CGFloat radius, UIColor *tint) {
+    JMGlassView *g = [[JMGlassView alloc] initWithRadius:radius tint:tint];
+    [parent addSubview:g];
+    return g;
+}

@@ -2,6 +2,7 @@
 #import "JMCollector.h"
 #import "JMAudit.h"
 #import "JMAppCell.h"
+#import "JMLiquid.h"
 #import <objc/runtime.h>
 
 /* ================= 保护名单 ================= */
@@ -21,11 +22,9 @@
     [super viewDidLoad];
     self.title = @"保护";
     self.view.backgroundColor = [JMTheme bg];
+    JMInstallBackdrop(self.view, [JMTheme ok], [JMTheme accent]);
 
-    _statusCard = [UIView new];
-    _statusCard.backgroundColor = [JMTheme card];
-    _statusCard.layer.cornerRadius = 18;
-    [self.view addSubview:_statusCard];
+    _statusCard = JMAddGlass(self.view, 20, [JMTheme ok]);
 
     _statusTitle = [UILabel new];
     _statusTitle.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
@@ -46,7 +45,7 @@
     _tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _tv.backgroundColor = [UIColor clearColor];
     _tv.separatorStyle = UITableViewCellSeparatorStyleNone;
-    _tv.rowHeight = 74;
+    _tv.rowHeight = 78;
     _tv.dataSource = self;
     _tv.delegate = self;
     [_tv registerClass:[JMAppCell class] forCellReuseIdentifier:@"p"];
@@ -187,9 +186,63 @@
 @end
 
 /* ================= 系统页 ================= */
+@interface JMSysCell : UITableViewCell {
+    JMGlassView *_glass;
+}
+@property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, strong) UILabel *kLabel, *vLabel;
+- (void)configure:(NSDictionary *)r;
+@end
+
+@implementation JMSysCell
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)ri {
+    if ((self = [super initWithStyle:style reuseIdentifier:ri])) {
+        self.backgroundColor = [UIColor clearColor];
+        self.contentView.backgroundColor = [UIColor clearColor];
+        self.selectionStyle = UITableViewCellSelectionStyleNone;
+        _glass = [[JMGlassView alloc] initWithRadius:18 tint:nil];
+        self.backgroundView = _glass;
+
+        _iconView = [UIImageView new];
+        _iconView.contentMode = UIViewContentModeScaleAspectFit;
+        [self.contentView addSubview:_iconView];
+
+        _kLabel = [UILabel new];
+        _kLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+        _kLabel.textColor = [JMTheme text];
+        [self.contentView addSubview:_kLabel];
+
+        _vLabel = [UILabel new];
+        _vLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightRegular];
+        _vLabel.textColor = [JMTheme sub];
+        _vLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [self.contentView addSubview:_vLabel];
+    }
+    return self;
+}
+- (void)configure:(NSDictionary *)r {
+    _iconView.image = [UIImage systemImageNamed:r[@"i"]];
+    _iconView.tintColor = r[@"c"];
+    _kLabel.text = r[@"t"];
+    _vLabel.text = r[@"v"];
+    [self setNeedsLayout];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect b = self.contentView.bounds;
+    _glass.frame = CGRectInset(self.bounds, 10, 3.5);
+    _iconView.frame = CGRectMake(22, (b.size.height - 22) / 2, 22, 22);
+    _kLabel.frame = CGRectMake(56, 12, b.size.width - 56 - 24, 18);
+    _vLabel.frame = CGRectMake(56, 31, b.size.width - 56 - 24, 14);
+}
+@end
+
 @interface JMSystemVC () <UITableViewDataSource> {
     UITableView *_tv;
     NSMutableArray *_rows;
+    UILabel *_heroLabel;
+    UIView *_pillBox;
+    UILabel *_pillLabel;
 }
 @end
 
@@ -198,21 +251,54 @@
     [super viewDidLoad];
     self.title = @"系统";
     self.view.backgroundColor = [JMTheme bg];
-    _tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
+    JMInstallBackdrop(self.view, [JMTheme mem], [JMTheme net]);
+
+    _heroLabel = [UILabel new];
+    _heroLabel.text = @"系统信息";
+    _heroLabel.font = [JMTheme font:26 weight:UIFontWeightHeavy];
+    _heroLabel.textColor = [JMTheme text];
+    [self.view addSubview:_heroLabel];
+
+    _pillBox = [UIView new];
+    _pillBox.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.07];
+    _pillBox.layer.cornerRadius = 12;
+    _pillBox.layer.borderWidth = 0.7;
+    _pillBox.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12].CGColor;
+    [self.view addSubview:_pillBox];
+
+    _pillLabel = [UILabel new];
+    _pillLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
+    _pillLabel.textColor = [JMTheme sub];
+    _pillLabel.textAlignment = NSTextAlignmentCenter;
+    [_pillBox addSubview:_pillLabel];
+
+    _tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _tv.backgroundColor = [UIColor clearColor];
+    _tv.separatorStyle = UITableViewCellSeparatorStyleNone;
     _tv.dataSource = self;
-    _tv.rowHeight = 54;
+    _tv.rowHeight = 64;
+    _tv.contentInset = UIEdgeInsetsMake(2, 0, 26, 0);
+    [_tv registerClass:[JMSysCell class] forCellReuseIdentifier:@"sys"];
     [self.view addSubview:_tv];
     [self reload];
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self reload]; }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    _tv.frame = self.view.bounds;
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat y = self.view.safeAreaInsets.top + 2;
+    _heroLabel.frame = CGRectMake(22, y, w - 44, 34);
+    _heroLabel.font = [JMTheme font:(w >= 400 ? 27 : 26) weight:UIFontWeightHeavy];
+    CGFloat pw = MIN(w - 44, [_pillLabel sizeThatFits:CGSizeMake(w - 80, 24)].width + 26);
+    _pillBox.frame = CGRectMake(22, y + 40, pw, 24);
+    _pillLabel.frame = CGRectMake(13, 0, pw - 26, 24);
+    _tv.frame = CGRectMake(0, y + 74, w, self.view.bounds.size.height - y - 74);
 }
 - (void)reload {
     JMCollector *c = [JMCollector shared];
     JMSystemInfo *s = c.system;
+    _pillLabel.text = [NSString stringWithFormat:@"%@ · iOS %@ · %@",
+                       s.socName, s.systemVersion, s.jailbreakType];
     _rows = [NSMutableArray array];
     [_rows addObject:@{@"t":@"设备", @"v":[NSString stringWithFormat:@"%@ · %@", s.socName, s.productType],
                        @"i":@"iphone.gen3", @"c":[JMTheme accent]}];
@@ -256,23 +342,12 @@
                         (unsigned long)s.procCount, (unsigned long)s.appCount, (unsigned long)s.tweakCount],
                        @"i":@"chart.bar", @"c":[JMTheme accent]}];
     [_tv reloadData];
+    [self.view setNeedsLayout];
 }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return _rows.count; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
-    static NSString *cid = @"sys";
-    UITableViewCell *c = [t dequeueReusableCellWithIdentifier:cid];
-    if (!c) c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cid];
-    NSDictionary *r = _rows[ip.row];
-    c.backgroundColor = [JMTheme card];
-    c.textLabel.text = r[@"t"];
-    c.textLabel.textColor = [JMTheme text];
-    c.textLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    c.detailTextLabel.text = r[@"v"];
-    c.detailTextLabel.textColor = [JMTheme sub];
-    c.detailTextLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular];
-    c.imageView.image = [UIImage systemImageNamed:r[@"i"]];
-    c.imageView.tintColor = r[@"c"];
-    c.selectionStyle = UITableViewCellSelectionStyleNone;
+    JMSysCell *c = [t dequeueReusableCellWithIdentifier:@"sys" forIndexPath:ip];
+    [c configure:_rows[ip.row]];
     return c;
 }
 @end
@@ -285,7 +360,8 @@
     if (@available(iOS 13.0, *)) {
         UITabBarAppearance *ap = [UITabBarAppearance new];
         [ap configureWithDefaultBackground];
-        ap.backgroundColor = [JMTheme card];
+        ap.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.28];
+        ap.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
         ap.shadowColor = [UIColor clearColor];
         self.tabBar.standardAppearance = ap;
         if (@available(iOS 15.0, *)) self.tabBar.scrollEdgeAppearance = ap;
@@ -333,7 +409,8 @@
         if (@available(iOS 13.0, *)) {
             UINavigationBarAppearance *ap = [UINavigationBarAppearance new];
             [ap configureWithDefaultBackground];
-            ap.backgroundColor = [JMTheme bg];
+            ap.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.10];
+            ap.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
             ap.shadowColor = [UIColor clearColor];
             ap.titleTextAttributes = @{ NSForegroundColorAttributeName: [JMTheme text] };
             n.navigationBar.standardAppearance = ap;

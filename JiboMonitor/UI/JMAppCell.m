@@ -1,4 +1,5 @@
 #import "JMAppCell.h"
+#import "JMLiquid.h"
 #import "JMCollector.h"
 #import "JMAudit.h"
 
@@ -86,6 +87,7 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
     UIImage *_iconSource;    /* 上一次绘制用到的原图 */
     UIImage *_iconRendered;  /* 已经圆角缩放好的成品 */
     BOOL _pillStyle;         /* 右侧用胶囊标签（体检页）还是大号数值（应用列表） */
+    JMGlassView *_glassBack;
 }
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier {
     if ((self = [super initWithStyle:style reuseIdentifier:reuseIdentifier])) {
@@ -93,10 +95,9 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
         self.contentView.backgroundColor = [UIColor clearColor];
         self.selectionStyle = UITableViewCellSelectionStyleNone;
 
-        UIView *bg = [UIView new];
-        bg.backgroundColor = [JMTheme card];
-        bg.layer.cornerRadius = 14;
-        self.backgroundView = bg;
+        /* 玻璃底：背景图占满整格，具体矩形在 layoutSubviews 里内缩，留出行间距 */
+        _glassBack = [[JMGlassView alloc] initWithRadius:18 tint:nil];
+        self.backgroundView = _glassBack;
 
         _iconView = [UIImageView new];
         _iconView.layer.cornerRadius = 11;
@@ -113,13 +114,13 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
         [self.contentView addSubview:_badgeView];
 
         _nameLabel = [UILabel new];
-        _nameLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightSemibold];
+        _nameLabel.font = [UIFont systemFontOfSize:14.5 weight:UIFontWeightBold];
         _nameLabel.textColor = [JMTheme text];
         _nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         [self.contentView addSubview:_nameLabel];
 
         _subLabel = [UILabel new];
-        _subLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightRegular];
+        _subLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightRegular];
         _subLabel.textColor = [JMTheme sub];
         _subLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
         [self.contentView addSubview:_subLabel];
@@ -266,35 +267,40 @@ NSString *JMAppMetricText(JMAppInfo *a, JMSortKey k, NSString **unitOut, double 
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGRect b = self.contentView.bounds;
-    CGFloat pad = 12, icon = 44, mw = 76;
+    _glassBack.frame = CGRectInset(self.bounds, 10, 3.5);
+
+    CGFloat pad = 22, icon = 44, mw = 78;
+    _iconView.layer.cornerRadius = 12;
     _iconView.frame = CGRectMake(pad, (b.size.height - icon) / 2, icon, icon);
     _dot.frame = CGRectMake(pad - 2, (b.size.height - 7) / 2, 7, 7);
     _dot.hidden = YES;
-    CGFloat tx = CGRectGetMaxX(_iconView.frame) + 10;
-    _rankLabel.frame = CGRectMake(tx, 0, 0, 0);
+    CGFloat tx = pad + icon + 10;
+    _rankLabel.frame = CGRectZero;
     _rankLabel.hidden = YES;
+
     CGFloat mid = b.size.height / 2;
-    CGFloat tW = b.size.width - tx - mw - pad - 6;
-    if (_hintLabel.text.length && !_hintLabel.hidden) {
-        _nameLabel.frame = CGRectMake(tx, mid - 30, tW, 18);
-        _subLabel.frame = CGRectMake(tx, mid - 10, tW, 13);
-        _hintLabel.frame = CGRectMake(tx, mid + 6, tW, 13);
-        _bar.frame = CGRectMake(tx, mid + 24, MIN(120, b.size.width - tx - pad - mw), 4);
+    CGFloat tW = b.size.width - tx - mw - pad - 4;
+    BOOL three = _hintLabel.text.length && !_hintLabel.hidden;
+    if (three) {
+        _nameLabel.frame = CGRectMake(tx, mid - 30, tW, 19);
+        _subLabel.frame = CGRectMake(tx, mid - 9, tW, 13);
+        _hintLabel.frame = CGRectMake(tx, mid + 8, b.size.width - tx - pad, 13);
+        _bar.frame = CGRectMake(tx, mid + 26, MIN(140, b.size.width - tx - pad), 4);
     } else {
         _hintLabel.frame = CGRectZero;
-        _nameLabel.frame = CGRectMake(tx, mid - 19, tW, 18);
-        _subLabel.frame = CGRectMake(tx, mid + 1, tW, 13);
-        _bar.frame = CGRectMake(tx, mid + 17, MIN(120, b.size.width - tx - pad - mw), 4);
+        _nameLabel.frame = CGRectMake(tx, mid - 19, tW, 19);
+        _subLabel.frame = CGRectMake(tx, mid + 2, tW, 13);
+        _bar.frame = CGRectMake(tx, mid + 19, MIN(140, b.size.width - tx - pad), 4);
     }
+
     if (_pillStyle) {
-        _metricLabel.frame = CGRectMake(b.size.width - pad - 50, mid - 24, 50, 20);
-        _metricUnit.frame = CGRectMake(b.size.width - pad - 56, mid - 1, 56, 12);
+        _metricLabel.frame = CGRectMake(b.size.width - pad - 54, mid - 25, 54, 22);
+        _metricUnit.frame = CGRectMake(b.size.width - pad - 70, mid + 1, 70, 12);
     } else {
-        _metricLabel.frame = CGRectMake(b.size.width - pad - mw, b.size.height / 2 - 20, mw, 22);
-        _metricUnit.frame = CGRectMake(b.size.width - pad - mw, b.size.height / 2 + 1, mw, 12);
+        _metricLabel.frame = CGRectMake(b.size.width - pad - mw, mid - 24, mw, 24);
+        _metricUnit.frame = CGRectMake(b.size.width - pad - mw, mid + 1, mw, 12);
     }
-    _badgeView.frame = CGRectMake(b.size.width - pad - 16, 8, 14, 14);
-    if (!_badgeView.image) _badgeView.frame = CGRectZero;
+    _badgeView.frame = _badgeView.image ? CGRectMake(b.size.width - pad - 18, 10, 15, 15) : CGRectZero;
 }
 @end
 

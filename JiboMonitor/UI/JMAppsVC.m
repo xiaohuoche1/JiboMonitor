@@ -3,6 +3,7 @@
 #import "JMAudit.h"
 
 #import "JMAppCell.h"
+#import "JMLiquid.h"
 
 /* ================= 应用列表 ================= */
 @interface JMAppsVC () <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating> {
@@ -14,6 +15,11 @@
     BOOL _asc;
     NSTimer *_timer;
     NSUInteger _lastRowCount;
+    UIView *_header;
+    UILabel *_heroLabel;
+    UIView *_pillBox;
+    UILabel *_pillLabel;
+    JMGlassView *_segGlass;
 }
 @end
 
@@ -25,13 +31,37 @@
     self.view.backgroundColor = [JMTheme bg];
     _sort = [self sortKeyForString:self.initialSort];
 
+    JMInstallBackdrop(self.view, [JMTheme accent], [JMTheme net]);
+
+    _header = [UIView new];
+    [self.view addSubview:_header];
+
+    _heroLabel = [UILabel new];
+    _heroLabel.text = @"应用排行";
+    _heroLabel.font = [JMTheme font:26 weight:UIFontWeightHeavy];
+    _heroLabel.textColor = [JMTheme text];
+    [_header addSubview:_heroLabel];
+
+    _pillBox = [UIView new];
+    _pillBox.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.07];
+    _pillBox.layer.cornerRadius = 12;
+    _pillBox.layer.borderWidth = 0.7;
+    _pillBox.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12].CGColor;
+    [_header addSubview:_pillBox];
+
+    _pillLabel = [UILabel new];
+    _pillLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
+    _pillLabel.textColor = [JMTheme sub];
+    _pillLabel.textAlignment = NSTextAlignmentCenter;
+    [_pillBox addSubview:_pillLabel];
+
     _tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     _tv.backgroundColor = [UIColor clearColor];
     _tv.separatorStyle = UITableViewCellSeparatorStyleNone;
     _tv.dataSource = self;
     _tv.delegate = self;
-    _tv.rowHeight = 74;
-    _tv.contentInset = UIEdgeInsetsMake(6, 0, 24, 0);
+    _tv.rowHeight = 78;
+    _tv.contentInset = UIEdgeInsetsMake(2, 0, 26, 0);
     [_tv registerClass:[JMAppCell class] forCellReuseIdentifier:@"app"];
     [self.view addSubview:_tv];
 
@@ -39,11 +69,18 @@
     _seg = [[UISegmentedControl alloc] initWithItems:titles];
     _seg.selectedSegmentIndex = MAX(0, (NSInteger)_sort);
     if (@available(iOS 13.0, *)) {
-        _seg.selectedSegmentTintColor = [JMTheme accent];
+        _seg.selectedSegmentTintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.16];
     }
-    _seg.backgroundColor = [JMTheme cardAlt];
+    _seg.backgroundColor = [UIColor clearColor];
     [_seg addTarget:self action:@selector(segChanged) forControlEvents:UIControlEventValueChanged];
-    [self.view addSubview:_seg];
+    [_seg setTitleTextAttributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightMedium],
+                                    NSForegroundColorAttributeName: [JMTheme sub] }
+                       forState:UIControlStateNormal];
+    [_seg setTitleTextAttributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold],
+                                    NSForegroundColorAttributeName: [JMTheme text] }
+                       forState:UIControlStateSelected];
+    _segGlass = JMAddGlass(_header, 19, nil);
+    [_segGlass addSubview:_seg];
 
     _sc = [[UISearchController alloc] initWithSearchResultsController:nil];
     _sc.searchResultsUpdater = self;
@@ -82,10 +119,22 @@
 - (void)dealloc { [_timer invalidate]; }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    CGFloat top = self.view.safeAreaInsets.top;
-    _seg.frame = CGRectMake(14, top + 6, self.view.bounds.size.width - 28, 32);
-    _tv.frame = CGRectMake(0, CGRectGetMaxY(_seg.frame) + 6, self.view.bounds.size.width,
-                           self.view.bounds.size.height - CGRectGetMaxY(_seg.frame) - 6);
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat top = self.view.safeAreaInsets.top + 2;
+    CGFloat heroH = 34, pillH = 24, segH = 40;
+    _header.frame = CGRectMake(0, top, w, heroH + 6 + pillH + 10 + segH);
+    _heroLabel.frame = CGRectMake(22, 0, w - 44, heroH);
+    _heroLabel.font = [JMTheme font:(w >= 400 ? 27 : 26) weight:UIFontWeightHeavy];
+
+    CGFloat pw = MIN(w - 44, [_pillLabel sizeThatFits:CGSizeMake(w - 80, pillH)].width + 26);
+    _pillBox.frame = CGRectMake(22, heroH + 6, pw, pillH);
+    _pillLabel.frame = CGRectMake(13, 0, pw - 26, pillH);
+
+    _segGlass.frame = CGRectMake(14, heroH + 6 + pillH + 10, w - 28, segH);
+    _seg.frame = CGRectMake(3, 3, w - 34, segH - 6);
+
+    _tv.frame = CGRectMake(0, CGRectGetMaxY(_header.frame), w,
+                           self.view.bounds.size.height - CGRectGetMaxY(_header.frame));
 }
 - (JMSortKey)sortKeyForString:(NSString *)s {
     if ([s isEqualToString:@"mem"]) return JMSortMem;
@@ -135,6 +184,12 @@
     }];
 
     NSUInteger n = _data.count;
+    NSUInteger running = 0;
+    for (JMAppInfo *a in _data) if (a.isRunning) running++;
+    _pillLabel.text = [NSString stringWithFormat:@"%lu 个应用 · %lu 个运行中 · 按%@",
+                       (unsigned long)n, (unsigned long)running, JMSortTitle(_sort)];
+    [self.view setNeedsLayout];
+
     if (n != _lastRowCount) {
         _lastRowCount = n;
         [_tv reloadData];

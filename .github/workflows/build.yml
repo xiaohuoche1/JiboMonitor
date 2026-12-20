@@ -1,4 +1,4 @@
-name: Build JiboMonitor 1.1.0 liquid overview
+name: Build JiboMonitor 1.2.0 liquid all screens
 on:
   workflow_dispatch:
 permissions:
@@ -20,5 +20,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: JiboMonitor-1.1.0-test
+          name: JiboMonitor-1.2.0-test
           path: dist/
