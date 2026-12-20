@@ -138,7 +138,7 @@ UIView *JMInstallBackdrop(UIView *host, UIColor *accent, UIColor *secondary) {
     return bd;
 }
 
-JMGlassView *JMAddGlass(UIView *parent, CGFloat radius, UIColor *tint) {
+JMGlassView *JMAddGlass(UIView *parent, CGFloat radius, UIColor * _Nullable tint) {
     JMGlassView *g = [[JMGlassView alloc] initWithRadius:radius tint:tint];
     [parent addSubview:g];
     return g;

@@ -22,6 +22,6 @@ NS_ASSUME_NONNULL_BEGIN
 UIView *JMInstallBackdrop(UIView *host, UIColor *accent, UIColor *secondary);
 
 /* 往父视图里加一块玻璃，返回它自己（frame 由调用方摆） */
-JMGlassView *JMAddGlass(UIView *parent, CGFloat radius, UIColor *tint);
+JMGlassView *JMAddGlass(UIView *parent, CGFloat radius, UIColor * _Nullable tint);
 
 NS_ASSUME_NONNULL_END
