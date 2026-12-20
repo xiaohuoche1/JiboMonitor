@@ -1,0 +1,2 @@
+73b9f233e9aed73c90ffb3d1bb088a73ef5739854219d1e0008c58a16aeaf8b2  JiboMonitor_rootless.deb
+6ccc4d7af6de7e42cff3c41b3a4012b26dc1d7fc77da1bf76a08c1f18a80bf96  JiboMonitor-1.0.6-source.tar.gz
