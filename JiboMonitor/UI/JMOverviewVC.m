@@ -211,10 +211,9 @@
 - (void)refresh {
     JMCollector *c = [JMCollector shared];
     JMSystemInfo *s = c.system;
-    _heroSub.text = [NSString stringWithFormat:@"%@ · iOS %@ · %lu 核 · %@",
-                     s.socName.length ? s.socName : s.productType,
-                     s.systemVersion, (unsigned long)s.cpuCores,
-                     s.jailbreakType];
+    _heroSub.text = [NSString stringWithFormat:@"%@ · iOS %@ · %@",
+                     [JMFormat modelName:s.productType],
+                     s.systemVersion, s.jailbreakType];
 
     double memPct = s.mem.total ? (double)s.mem.used / s.mem.total : 0;
     double diskPct = s.disk.total ? (double)s.disk.used / s.disk.total : 0;

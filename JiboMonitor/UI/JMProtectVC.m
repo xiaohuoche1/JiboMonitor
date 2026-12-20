@@ -298,9 +298,10 @@
     JMCollector *c = [JMCollector shared];
     JMSystemInfo *s = c.system;
     _pillLabel.text = [NSString stringWithFormat:@"%@ · iOS %@ · %@",
-                       s.socName, s.systemVersion, s.jailbreakType];
+                       [JMFormat modelName:s.productType], s.systemVersion, s.jailbreakType];
     _rows = [NSMutableArray array];
-    [_rows addObject:@{@"t":@"设备", @"v":[NSString stringWithFormat:@"%@ · %@", s.socName, s.productType],
+    [_rows addObject:@{@"t":@"设备", @"v":[NSString stringWithFormat:@"%@ · %@ · %@",
+                        [JMFormat modelName:s.productType], s.socName, s.productType],
                        @"i":@"iphone.gen3", @"c":[JMTheme accent]}];
     [_rows addObject:@{@"t":@"系统", @"v":[NSString stringWithFormat:@"iOS %@ / 内核 %@", s.systemVersion, s.kernelVersion],
                        @"i":@"gear", @"c":[JMTheme mem]}];

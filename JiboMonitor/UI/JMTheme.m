@@ -333,6 +333,48 @@
     CGFloat hue = (h % 360) / 360.0;
     return [UIColor colorWithHue:hue saturation:0.55 brightness:0.95 alpha:1.0];
 }
+
++ (NSString *)modelName:(NSString *)productType {
+    if (!productType.length) return @"iPhone";
+    static NSDictionary *map = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        map = @{
+            /* iPhone 8 / X */
+            @"iPhone10,1":@"iPhone 8", @"iPhone10,4":@"iPhone 8",
+            @"iPhone10,2":@"iPhone 8 Plus", @"iPhone10,5":@"iPhone 8 Plus",
+            @"iPhone10,3":@"iPhone X", @"iPhone10,6":@"iPhone X",
+            /* XS / XR */
+            @"iPhone11,2":@"iPhone XS", @"iPhone11,4":@"iPhone XS Max", @"iPhone11,6":@"iPhone XS Max",
+            @"iPhone11,8":@"iPhone XR",
+            /* 11 系列 */
+            @"iPhone12,1":@"iPhone 11", @"iPhone12,3":@"iPhone 11 Pro", @"iPhone12,5":@"iPhone 11 Pro Max",
+            @"iPhone12,8":@"iPhone SE (2nd)",
+            /* 12 系列 */
+            @"iPhone13,1":@"iPhone 12 mini", @"iPhone13,2":@"iPhone 12",
+            @"iPhone13,3":@"iPhone 12 Pro", @"iPhone13,4":@"iPhone 12 Pro Max",
+            /* 13 系列 */
+            @"iPhone14,4":@"iPhone 13 mini", @"iPhone14,5":@"iPhone 13",
+            @"iPhone14,2":@"iPhone 13 Pro", @"iPhone14,3":@"iPhone 13 Pro Max",
+            @"iPhone14,6":@"iPhone SE (3rd)",
+            /* 14 系列 */
+            @"iPhone14,7":@"iPhone 14", @"iPhone14,8":@"iPhone 14 Plus",
+            @"iPhone15,2":@"iPhone 14 Pro", @"iPhone15,3":@"iPhone 14 Pro Max",
+            /* 15 系列 */
+            @"iPhone15,4":@"iPhone 15", @"iPhone15,5":@"iPhone 15 Plus",
+            @"iPhone16,1":@"iPhone 15 Pro", @"iPhone16,2":@"iPhone 15 Pro Max",
+            /* 16 系列 */
+            @"iPhone17,3":@"iPhone 16", @"iPhone17,4":@"iPhone 16 Plus",
+            @"iPhone17,1":@"iPhone 16 Pro", @"iPhone17,2":@"iPhone 16 Pro Max",
+            @"iPhone17,5":@"iPhone 16e",
+            /* iPad（常用几款，其余原样显示） */
+            @"iPad13,4":@"iPad Pro 11", @"iPad13,8":@"iPad Pro 12.9",
+            @"iPad14,3":@"iPad Pro 11 (M2)", @"iPad14,5":@"iPad Pro 12.9 (M2)",
+        };
+    });
+    NSString *n = map[productType];
+    return n.length ? n : productType;
+}
 + (UIImage *)glyphIconForText:(NSString *)text color:(UIColor *)color size:(CGFloat)size {
     static NSCache *cache; static dispatch_once_t once;
     dispatch_once(&once, ^{ cache = [NSCache new]; cache.countLimit = 256; });
