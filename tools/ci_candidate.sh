@@ -66,6 +66,8 @@ for scheme in rootless roothide; do
   fi
   ls packages/*.deb
   python3 tools/collect_deb.py "$scheme"
+  # collect_deb.py 固定输出 dist/JiboMonitor_<scheme>.deb，这里按英文测试包命名规范改名
+  mv "dist/${NAME}_${scheme}.deb" "dist/$NAME-$VERSION-test-$scheme.deb"
   python3 tools/finalize_deb.py "dist/$NAME-$VERSION-test-$scheme.deb" "$scheme"
   python3 tools/verify_candidate.py "dist/$NAME-$VERSION-test-$scheme.deb" "$scheme"
 done
