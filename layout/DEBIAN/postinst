@@ -1,25 +1,33 @@
 #!/bin/sh
-# 季伯监控 1.1.0 安装后处理：设置助手权限 + 刷新应用图标缓存
+# 季伯监控 安装后处理：三前缀下给 root 助手补 setuid、建 jmctl 别名、刷新应用图标缓存
+#   rootful  → /usr/bin/jibo-jmctl
+#   rootless → /var/jb/usr/bin/jibo-jmctl
+#   roothide → /var/containers/Bundle/tweaksupport/usr/bin/jibo-jmctl
 set -e
 
-JB=""
-if [ -d /var/jb ]; then JB="/var/jb"; fi
+fix_prefix() {
+  JB="$1"
+  HELPER="$JB/usr/bin/jibo-jmctl"
+  [ -f "$HELPER" ] || return 0
 
-HELPER="$JB/usr/bin/jibo-jmctl"
-APP="$JB/Applications/JiboMonitor.app"
-
-# 助手需要 root 才能读全进程能耗 / 逐应用流量 / 结束进程
-if [ -f "$HELPER" ]; then
-  chown root:wheel "$HELPER" 2>/dev/null || chown 0:0 "$HELPER" 2>/dev/null || true
-  chmod 4755 "$HELPER" 2>/dev/null || chmod 755 "$HELPER" 2>/dev/null || true
-fi
-
-# uicache 在不同越狱里位置不同，逐个尝试
-for U in "$JB/usr/bin/uicache" /usr/bin/uicache "$JB/usr/bin/uicache-legacy" /usr/bin/uicache-legacy; do
-  if [ -x "$U" ]; then
-    "$U" -p "$APP" >/dev/null 2>&1 || "$U" -a >/dev/null 2>&1 || "$U" >/dev/null 2>&1 || true
-    break
+  # 助手需要 root 才能读全进程能耗 / 逐应用流量 / 结束进程
+  chown 0:0 "$HELPER" 2>/dev/null || chown root:wheel "$HELPER" 2>/dev/null || true
+  if ! chmod 4755 "$HELPER" 2>/dev/null; then
+    chmod 755 "$HELPER" 2>/dev/null || true
   fi
-done
+  ln -sf "$HELPER" "$JB/usr/bin/jmctl" 2>/dev/null || true
+
+  APP="$JB/Applications/JiboMonitor.app"
+  for U in "$JB/usr/bin/uicache" /usr/bin/uicache "$JB/usr/bin/uicache-legacy" /usr/bin/uicache-legacy; do
+    if [ -x "$U" ]; then
+      "$U" -p "$APP" >/dev/null 2>&1 || "$U" -a >/dev/null 2>&1 || "$U" >/dev/null 2>&1 || true
+      break
+    fi
+  done
+}
+
+fix_prefix ""
+fix_prefix "/var/jb"
+fix_prefix "/var/containers/Bundle/tweaksupport"
 
 exit 0

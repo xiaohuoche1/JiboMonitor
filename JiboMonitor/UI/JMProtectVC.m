@@ -169,10 +169,17 @@
 
     BOOL running = [JMProtector shared].daemonRunning;
     _switch.on = running;
+    NSString *helperIssue = [JMRootBridge helperProblem];
     _statusTitle.text = [NSString stringWithFormat:@"守护进程 %@", running ? @"运行中" : @"已停止"];
-    _statusSub.text = running
-        ? @"监测受保护进程，发现被结束会自动重新拉起；扫描与清理永远跳过受保护应用。"
-        : @"开启后，被结束的受保护应用会被自动拉起。需要 root 助手（jmctl）。";
+    if (helperIssue.length) {
+        _statusSub.text = @"root 助手没就绪，守护进程开关暂时不可用：重装一次 deb 会带走 setuid 权限并自动修好。";
+        _switch.enabled = NO;
+    } else {
+        _statusSub.text = running
+            ? @"监测受保护进程，发现被结束会自动重新拉起；扫描与清理永远跳过受保护应用。"
+            : @"开启后，被结束的受保护应用会被自动拉起。";
+        _switch.enabled = YES;
+    }
     [_tv reloadData];
 }
 - (void)openUpdate {

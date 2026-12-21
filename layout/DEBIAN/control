@@ -1,7 +1,8 @@
 Package: com.jibo.monitor
 Name: 季伯监控
-Version: 1.3.0
+Version: 1.3.1
 Description: 逐应用 / 逐插件查看发热、内存、存储、耗电、流量与运行状态
+ 1.3.1 修隐根下「助手未安装」：补 roothide tweaksupport 前缀探测、postinst 三前缀补 setuid、开关不可用时给出原因；
  1.3.0 换新图标（玻璃球数据环）；新增更新弹窗，启动自动比对软源版本，更多页可手动检查更新；
  1.2.3 移除越狱环境显示（概览胶囊与系统信息），只留机型与 iOS 版本；
  1.2.2 越狱环境改多探针识别；

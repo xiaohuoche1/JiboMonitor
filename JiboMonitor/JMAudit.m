@@ -565,22 +565,52 @@ static void JMAnnotateDaemon(JMAnomaly *a, JMSysProcInfo *sp) {
 
 /* ================= root 助手桥 ================= */
 @implementation JMRootBridge
-+ (NSString *)helperPath {
-    NSArray *cands = @[
-        @"/var/jb/usr/bin/jibo-jmctl",
-        @"/usr/bin/jibo-jmctl",
-        @"/var/jb/usr/local/bin/jmctl",
-        @"/usr/local/bin/jmctl",
-        @"/var/jb/Applications/JiboMonitor.app/jmctl",
-    ];
-    for (NSString *c in cands) {
+/* 助手可能落在三种前缀下：rootful 的 /、rootless 的 /var/jb、
+   roothide 的 /var/containers/Bundle/tweaksupport（隐根没有 /var/jb）。 */
++ (NSArray<NSString *> *)helperPrefixes {
+    NSMutableArray *ps = [NSMutableArray array];
+    NSString *jb = [[[NSProcessInfo processInfo] environment] objectForKey:@"JB_ROOT_PATH"];
+    if (jb.length) [ps addObject:jb];
+    [ps addObjectsFromArray:@[ @"/var/jb", @"/var/containers/Bundle/tweaksupport", @"" ]];
+    return ps;
+}
++ (NSArray<NSString *> *)helperCandidates {
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSString *p in [self helperPrefixes]) {
+        for (NSString *rel in @[ @"/usr/bin/jibo-jmctl", @"/usr/bin/jmctl",
+                                 @"/usr/local/bin/jmctl" ]) {
+            [out addObject:[p stringByAppendingString:rel]];
+        }
+    }
+    return out;
+}
++ (nullable NSString *)helperPath {
+    for (NSString *c in [self helperCandidates]) {
         if ([[NSFileManager defaultManager] isExecutableFileAtPath:c]) return c;
     }
-    return cands.firstObject;
+    return nil;
+}
++ (BOOL)helperIsSetuid:(NSString *)path {
+    struct stat st;
+    if (!path.length || stat(path.fileSystemRepresentation, &st) != 0) return NO;
+    return (st.st_mode & S_ISUID) != 0;
 }
 + (BOOL)available {
     NSString *p = [self helperPath];
     return p.length && [[NSFileManager defaultManager] isExecutableFileAtPath:p];
+}
+/* 说不清原因就没法修：把「找不到」和「找到了但没 setuid」分开报 */
++ (nullable NSString *)helperProblem {
+    NSString *p = [self helperPath];
+    if (!p) {
+        return @"找不到 root 助手 jibo-jmctl。\n已查过 /usr/bin、/var/jb/usr/bin、"
+               @"/var/containers/Bundle/tweaksupport/usr/bin。\n重装一次 deb（会顺带修好权限）。";
+    }
+    if (![self helperIsSetuid:p]) {
+        return [NSString stringWithFormat:
+            @"助手在 %@，但没有 setuid root 权限，进程提不了权。\n重装一次 deb 即可（postinst 会 chmod 4755）。", p];
+    }
+    return nil;
 }
 
 /* Run an argv vector (never a shell) with a hard wall-clock and output bound. */
@@ -688,7 +718,8 @@ static NSDictionary *jm_run_cmd(NSArray<NSString *> *argv, NSTimeInterval timeou
 
 + (nullable NSDictionary *)runJSON:(NSArray<NSString *> *)args timeout:(NSTimeInterval)to {
     NSString *helper = [self helperPath];
-    if (![self available]) return @{ @"error": @"助手未安装", @"_status": @(-1) };
+    NSString *problem = [self helperProblem];
+    if (problem.length) return @{ @"error": problem, @"_status": @(-1) };
 
     /* Always exec a fixed helper path with an argv vector; never invoke a shell. */
     NSMutableArray *direct = [NSMutableArray arrayWithObject:helper];

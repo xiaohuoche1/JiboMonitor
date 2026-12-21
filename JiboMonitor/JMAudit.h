@@ -96,7 +96,9 @@ typedef NS_ENUM(NSInteger, JMAnomalyKind) {
 #pragma mark - 助手二进制桥（root 权限）
 @interface JMRootBridge : NSObject
 + (BOOL)available;
-+ (NSString *)helperPath;
++ (nullable NSString *)helperPath;
+/* nil 表示助手可用；否则是给人看的原因（未安装 / 没 setuid） */
++ (nullable NSString *)helperProblem;
 + (nullable NSDictionary *)runJSON:(NSArray<NSString *> *)args timeout:(NSTimeInterval)to;
 + (BOOL)killPid:(int)pid;
 + (BOOL)killBundleId:(NSString *)bundleId;
