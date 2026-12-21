@@ -16,6 +16,7 @@ JiboMonitor_FILES := \
     JiboMonitor/JMInventory.m \
     JiboMonitor/JMAudit.m \
     JiboMonitor/JMSysProc.m \
+    JiboMonitor/JMUpdater.m \
     JiboMonitor/UI/JMTheme.m \
     JiboMonitor/UI/JMLiquid.m \
     JiboMonitor/UI/JMAppCell.m \

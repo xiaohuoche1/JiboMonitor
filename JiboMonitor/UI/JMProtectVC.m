@@ -3,6 +3,7 @@
 #import "JMAudit.h"
 #import "JMAppCell.h"
 #import "JMLiquid.h"
+#import "JMUpdater.h"
 #import <objc/runtime.h>
 
 /* ================= 保护名单 ================= */
@@ -16,6 +17,8 @@
     UISwitch *_switch;
     JMGlassView *_sysEntry;
     UILabel *_sysEntryLabel, *_sysEntrySub;
+    JMGlassView *_updEntry;
+    UILabel *_updLabel, *_updSub;
 }
 @end
 
@@ -54,6 +57,23 @@
 
     _sysEntry.userInteractionEnabled = YES;
     [_sysEntry addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openSystem)]];
+
+    _updEntry = JMAddGlass(self.view, 18, [JMTheme accent]);
+    _updLabel = [UILabel new];
+    _updLabel.text = @"检查更新";
+    _updLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    _updLabel.textColor = [JMTheme text];
+    [_updEntry addSubview:_updLabel];
+
+    _updSub = [UILabel new];
+    _updSub.text = [NSString stringWithFormat:@"当前 %@ · 源内版本由软件源决定",
+        [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @""];
+    _updSub.font = [UIFont systemFontOfSize:10 weight:UIFontWeightRegular];
+    _updSub.textColor = [JMTheme sub];
+    [_updEntry addSubview:_updSub];
+
+    _updEntry.userInteractionEnabled = YES;
+    [_updEntry addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openUpdate)]];
 
     _switch = [UISwitch new];
     _switch.onTintColor = [JMTheme ok];
@@ -102,8 +122,12 @@
     _sysEntryLabel.frame = CGRectMake(18, 11, w - 80, 18);
     _sysEntrySub.frame = CGRectMake(18, 31, w - 80, 14);
 
-    _tv.frame = CGRectMake(0, CGRectGetMaxY(_sysEntry.frame) + 6, w,
-                           self.view.bounds.size.height - CGRectGetMaxY(_sysEntry.frame) - 6);
+    _updEntry.frame = CGRectMake(14, CGRectGetMaxY(_sysEntry.frame) + 10, w - 28, 58);
+    _updLabel.frame = CGRectMake(18, 11, w - 80, 18);
+    _updSub.frame = CGRectMake(18, 31, w - 80, 14);
+
+    _tv.frame = CGRectMake(0, CGRectGetMaxY(_updEntry.frame) + 6, w,
+                           self.view.bounds.size.height - CGRectGetMaxY(_updEntry.frame) - 6);
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)c { [self reload]; }
 
@@ -150,6 +174,9 @@
         ? @"监测受保护进程，发现被结束会自动重新拉起；扫描与清理永远跳过受保护应用。"
         : @"开启后，被结束的受保护应用会被自动拉起。需要 root 助手（jmctl）。";
     [_tv reloadData];
+}
+- (void)openUpdate {
+    [JMUpdater checkNowFrom:self];
 }
 - (void)openSystem {
     JMSystemVC *vc = [JMSystemVC new];
@@ -439,5 +466,14 @@
         }
         n.navigationBar.tintColor = [JMTheme accent];
     }
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    static BOOL once = NO;
+    if (once) return;
+    once = YES;
+    /* 启动后错开两秒再查，不跟首屏采集抢网络和主线程 */
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ [JMUpdater checkSilently]; });
 }
 @end
